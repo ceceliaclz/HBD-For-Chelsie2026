@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>我们的地图</title>
+    <script>
+      // Static hosting has no /join/CODE page. Old invite links land here and
+      // are sent on to the map with the code as ?join=CODE.
+      (function () {
+        var base = '/HBD-For-Chelsie2026/'
+        var match = /\/join\/([A-Za-z0-9]{6})\/?$/.exec(location.pathname)
+        location.replace(base + (match ? '?join=' + match[1].toUpperCase() : location.search))
+      })()
+    </script>
+  </head>
+  <body></body>
+</html>
