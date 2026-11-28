@@ -272,25 +272,21 @@ end $$;
 
 create or replace function public.map_photo_remove(p_book uuid, p_token text, p_id uuid)
 returns void
-language plpgsql security definer set search_path = public, storage, pg_temp as $$
-declare
-  gone text;
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform public.map__member(p_book, p_token);
-  update place_photos set removed = true
-  where id = p_id and book_id = p_book
-  returning path into gone;
-  if gone is null then return; end if;
-  -- Make the file itself unreachable too. If this project's Storage refuses
-  -- a direct delete, the photo is still gone from every phone.
-  begin
-    delete from storage.objects where bucket_id = 'map-photos' and name = gone;
-  exception when others then
-    null;
-  end;
+  -- Marked here; the page then deletes the file itself through Storage,
+  -- which the rule further down allows only for photos marked this way.
+  update place_photos set removed = true where id = p_id and book_id = p_book;
 end $$;
 
--- Used by the storage rule below: uploads are only accepted into a real map's folder.
+-- Used by the storage rules below.
+create or replace function public.map__photo_removed(p_path text) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from place_photos where path = p_path and removed)
+$$;
+
+-- Uploads are only accepted into a real map's folder.
 create or replace function public.map__book_exists(p_folder text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from couple_books where id::text = p_folder)
@@ -308,11 +304,12 @@ grant execute on function
   public.map_photo_add(uuid, text, uuid, uuid, text),
   public.map_photo_remove(uuid, text, uuid),
   public.map__book_exists(text),
+  public.map__photo_removed(text),
   public.map__member_json(public.members, text)
 to anon, authenticated;
 
 -- Photos: a bucket whose files can be opened by their exact (unguessable)
--- address, cannot be listed, and only accept small JPEGs into a map's folder.
+-- address, cannot be listed, and only accepts small JPEGs into a map's folder.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('map-photos', 'map-photos', true, 1048576, array['image/jpeg'])
 on conflict (id) do update set
@@ -328,6 +325,18 @@ create policy "map photos: upload into a map folder"
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg$'
     and public.map__book_exists(split_part(name, '/', 1))
   );
+
+-- A removed photo's file may be deleted (Storage needs to see a file to
+-- delete it, hence the matching "select" rule). Nothing else can be listed.
+drop policy if exists "map photos: see removed photos" on storage.objects;
+create policy "map photos: see removed photos"
+  on storage.objects for select to anon, authenticated
+  using (bucket_id = 'map-photos' and public.map__photo_removed(name));
+
+drop policy if exists "map photos: delete removed photos" on storage.objects;
+create policy "map photos: delete removed photos"
+  on storage.objects for delete to anon, authenticated
+  using (bucket_id = 'map-photos' and public.map__photo_removed(name));
 
 commit;
 

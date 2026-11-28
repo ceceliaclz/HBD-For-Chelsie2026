@@ -291,10 +291,7 @@ export function createMockCloud(options = {}) {
     map_photo_remove({ p_book, p_token, p_id }) {
       memberOf(p_book, p_token)
       const photo = db.place_photos.find((row) => row.id === p_id && row.book_id === p_book)
-      if (photo) {
-        photo.removed = true
-        files.delete(photo.path)
-      }
+      if (photo) photo.removed = true
       return null
     },
   }
@@ -335,6 +332,13 @@ export function createMockCloud(options = {}) {
         }
 
         /* Storage: upload into a map's folder, open by exact address, never list. */
+        if (url.pathname === '/storage/v1/object/map-photos' && request.method === 'DELETE') {
+          // Only files of photos already marked removed can be seen, and so deleted.
+          const { prefixes = [] } = JSON.parse(raw.toString('utf8') || '{}')
+          const gone = prefixes.filter((path) => files.has(path) && db.place_photos.some((row) => row.path === path && row.removed))
+          gone.forEach((path) => files.delete(path))
+          return send(200, gone.map((name) => ({ name, bucket_id: 'map-photos' })))
+        }
         const upload = /^\/storage\/v1\/object\/map-photos\/(.+)$/.exec(url.pathname)
         const open = /^\/storage\/v1\/object\/public\/map-photos\/(.+)$/.exec(url.pathname)
         if (upload || open) {

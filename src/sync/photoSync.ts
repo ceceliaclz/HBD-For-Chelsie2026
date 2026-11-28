@@ -82,6 +82,8 @@ export async function syncPhotos(input: {
   for (const photoId of pending) {
     const { error } = await supabase.rpc('map_photo_remove', { p_book: bookId, p_token: token, p_id: photoId })
     if (error) throw error
+    // Now that it is marked removed, the file itself may be deleted.
+    await storage.remove([`${bookId}/${photoId}.jpg`]).catch(() => {})
     pending = pending.filter((id) => id !== photoId)
     await setMeta(removalsKey(bookId), pending)
   }
