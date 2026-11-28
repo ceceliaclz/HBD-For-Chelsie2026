@@ -2,6 +2,7 @@ import type { Profiles } from '../domain/profiles'
 import { visitorEmoji } from '../domain/profiles'
 import type { Place } from '../domain/types'
 import { isWish, wishMark } from '../domain/wishes'
+import { placeLabel } from '../geo/placeLabel'
 import { Sheet } from '../ui/Sheet'
 import { IconChevron, IconPlus } from './icons'
 
@@ -41,7 +42,7 @@ export function WishListSheet({
                   {visitorEmoji(profiles, place.visitor)}
                 </span>
                 <span className="result__text">
-                  <strong>{place.name}</strong>
+                  <strong>{placeLabel(place)}</strong>
                   <small>
                     {wishMark(place)}
                     {place.wishNote?.trim() ? ` · ${place.wishNote.trim()}` : ''}

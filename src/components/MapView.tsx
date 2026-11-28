@@ -16,7 +16,7 @@ import {
   CITY_OUTLINE_SCALE_KM,
   mapInteractionOptions,
 } from '../geo/mapPresentation'
-import { countryLabel, findCity } from '../geo/citySearch'
+import { placeLabel } from '../geo/placeLabel'
 import { prettyDate } from '../lib/dates'
 import { MOTION, prefersReducedMotion, tick } from '../ui/motion'
 import countriesGeoJson from '../../public/geo/countries-110m.json'
@@ -54,20 +54,6 @@ function featureCountryCode(properties: GeoJSON.GeoJsonProperties | null | undef
   return primary
 }
 
-const labelCache = new Map<string, string>()
-
-function markerLabel(place: Place): string {
-  // Countries saved before had English names; show them in Chinese too.
-  if (place.placeType === 'country') return /[\u4e00-\u9fff]/.test(place.name) ? place.name : countryLabel(place.countryCode, place.name)
-  const key = `${place.countryCode}:${place.name}`
-  const cached = labelCache.get(key)
-  if (cached) return cached
-  const hit = findCity(place.name, place.countryCode)
-  const label = hit ? hit.nameZh ?? hit.name : place.name
-  labelCache.set(key, label)
-  return label
-}
-
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] ?? char
@@ -83,7 +69,7 @@ function tilt(id: string): number {
 
 /** The pin's inner HTML. Everything is positioned in CSS around the map point. */
 export function placeMarkerHtml(place: Place, profiles: Profiles): string {
-  const label = escapeHtml(markerLabel(place))
+  const label = escapeHtml(placeLabel(place))
   const when = place.visitedOn ? `<span class="pin__date">${escapeHtml(prettyDate(place.visitedOn))}</span>` : ''
   const name = `<span class="pin__name">${label}${when}</span>`
   if (isWish(place)) {

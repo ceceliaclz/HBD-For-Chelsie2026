@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Profiles } from '../domain/profiles'
 import type { Place, Role, Visitor } from '../domain/types'
 import { isWish } from '../domain/wishes'
+import { placeLabel } from '../geo/placeLabel'
 import { localToday } from '../lib/dates'
 import { Collapse } from '../ui/Collapse'
 import { Segmented } from '../ui/Segmented'
@@ -54,7 +55,7 @@ export function PlaceSheet({
       open={open}
       onClose={onClose}
       eyebrow={wish ? '想去的地方' : countryName || '点亮的地方'}
-      title={place.name}
+      title={placeLabel(place)}
       className="place-sheet"
     >
       <div className="form">

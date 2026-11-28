@@ -13,6 +13,7 @@ import type { Place, PlaceFilter, Visitor } from '../domain/types'
 import { isVisited, isWish } from '../domain/wishes'
 import { approxPlaceFromLngLat } from '../geo/reverseApprox'
 import { countryLabel, warmSearch } from '../geo/citySearch'
+import { placeLabel } from '../geo/placeLabel'
 import { captureMemoryCard, formatCardDate, saveMemoryCard } from '../lib/captureMemoryCard'
 import { localToday, prettyDate } from '../lib/dates'
 import { earliestPhotoDate } from '../lib/exifDate'
@@ -84,7 +85,7 @@ export function HomePage({ store }: { store: BookStore }) {
     const first = news.places[0]!
     const verb = isWish(first) ? '想去' : '点亮了'
     toast(news.places.length === 1
-      ? `${partner.name} ${verb} ${first.name}`
+      ? `${partner.name} ${verb} ${placeLabel(first)}`
       : `${partner.name} 新添了 ${news.places.length} 个地方`)
   }, [news, partner.name, toast])
 
@@ -104,7 +105,7 @@ export function HomePage({ store }: { store: BookStore }) {
       note: details.note,
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(saved))
-    toast(details.mode === 'wish' ? `${saved.name} 放进心愿了 ♡` : `${saved.name} 亮起来了 ✨`, {
+    toast(details.mode === 'wish' ? `${placeLabel(saved)} 放进心愿了 ♡` : `${placeLabel(saved)} 亮起来了 ✨`, {
       action: '撤销',
       onAction: () => {
         if (before) void restorePlace(before)
@@ -148,7 +149,7 @@ export function HomePage({ store }: { store: BookStore }) {
   async function removeOpenPlace(place: Place) {
     setSheet(null)
     const before = await removePlace(place)
-    undoable(`已移除 ${place.name}`, before)
+    undoable(`已移除 ${placeLabel(place)}`, before)
   }
 
   async function makeVisited(place: Place) {
@@ -158,7 +159,7 @@ export function HomePage({ store }: { store: BookStore }) {
       return next
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(place))
-    undoable(`${place.name} 亮起来了 ✨`, before)
+    undoable(`${placeLabel(place)} 亮起来了 ✨`, before)
   }
 
   /* -------------------------------------------------------------- invite */
