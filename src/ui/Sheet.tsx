@@ -220,6 +220,7 @@ export function Sheet({ open, onClose, eyebrow, title, children, headerAction, c
           onPointerCancel={onPointerEnd}
         >
           <div className="sheet__grab" aria-hidden="true" />
+          <span className="tape tape--sheet" aria-hidden="true" />
           <div className="sheet__titles">
             {eyebrow && <p className="sheet__eyebrow">{eyebrow}</p>}
             <h2 className="sheet__title">{title}</h2>

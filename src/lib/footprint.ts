@@ -55,23 +55,41 @@ export const ROUTE_DOTS: L.PolylineOptions = {
   color: '#E07A62', weight: 7, opacity: 1, dashArray: '0 16', lineCap: 'round', interactive: false, className: 'route-line',
 }
 
+/**
+ * One leg of the route, taking the short way round the globe. When that way
+ * crosses the date line (China → America), the leg leaves one edge of the map
+ * and arrives from the other, so it is drawn in both positions: `points`
+ * leaves from the real start, `mirror` arrives at the real destination.
+ */
+export interface RouteLeg {
+  points: L.LatLng[]
+  mirror: L.LatLng[] | null
+  /** How far (in degrees, ±360) the far end sits from the real destination. */
+  wrap: number
+}
+
+export function routeLeg(from: L.LatLng, to: L.LatLng): RouteLeg {
+  const points = segmentPoints(from, to)
+  const wrap = toward(from, to).lng - to.lng
+  return {
+    points,
+    wrap,
+    mirror: wrap === 0 ? null : points.map((point) => L.latLng(point.lat, point.lng - wrap)),
+  }
+}
+
 export function drawDottedRoute(layer: L.LayerGroup, stops: Place[]) {
   layer.clearLayers()
   if (stops.length < 2) return
-  const points = routePoints(stops)
-  L.polyline(points, ROUTE_CASING).addTo(layer)
-  L.polyline(points, ROUTE_DOTS).addTo(layer)
-}
-
-function routePoints(stops: Place[]): L.LatLng[] {
-  const points: L.LatLng[] = []
-  let cursor = L.latLng(stops[0].lat, stops[0].lng)
-  points.push(cursor)
+  const legs: L.LatLng[][] = []
   for (let index = 1; index < stops.length; index += 1) {
-    const next = toward(cursor, L.latLng(stops[index].lat, stops[index].lng))
-    const segment = segmentPoints(cursor, next)
-    points.push(...segment.slice(1))
-    cursor = next
+    const leg = routeLeg(
+      L.latLng(stops[index - 1]!.lat, stops[index - 1]!.lng),
+      L.latLng(stops[index]!.lat, stops[index]!.lng),
+    )
+    legs.push(leg.points)
+    if (leg.mirror) legs.push(leg.mirror)
   }
-  return points
+  L.polyline(legs, ROUTE_CASING).addTo(layer)
+  L.polyline(legs, ROUTE_DOTS).addTo(layer)
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import L, { type Map as LeafletMap } from 'leaflet'
 import type { Place, PlaceFilter } from '../domain/types'
 import { prettyDate } from '../lib/dates'
-import { ROUTE_CASING, ROUTE_DOTS, datedStops, drawDottedRoute, segmentPoints, toward } from '../lib/footprint'
+import { ROUTE_CASING, ROUTE_DOTS, datedStops, drawDottedRoute, routeLeg } from '../lib/footprint'
 import { prefersReducedMotion } from '../ui/motion'
 
 export interface FootprintMemory {
@@ -119,13 +119,28 @@ export function useFootprint(map: LeafletMap | null, places: Place[], filter: Pl
     }
 
     async function travel(from: L.LatLng, to: L.LatLng) {
-      const points = segmentPoints(from, to)
-      const near = from.distanceTo(toward(from, to)) < 300000
+      const leg = routeLeg(from, to)
+      const { points } = leg
+      const near = from.distanceTo(points[points.length - 1]!) < 300000
       const casing = L.polyline([points[0]!], ROUTE_CASING).addTo(layer!)
       const line = L.polyline([points[0]!], ROUTE_DOTS).addTo(layer!)
+      // Across the date line the same leg is also drawn where it arrives.
+      const mirrorCasing = leg.mirror ? L.polyline([leg.mirror[0]!], ROUTE_CASING).addTo(layer!) : null
+      const mirrorLine = leg.mirror ? L.polyline([leg.mirror[0]!], ROUTE_DOTS).addTo(layer!) : null
+      const draw = (count: number) => {
+        casing.setLatLngs(points.slice(0, count + 1))
+        line.setLatLngs(points.slice(0, count + 1))
+        mirrorCasing?.setLatLngs(leg.mirror!.slice(0, count + 1))
+        mirrorLine?.setLatLngs(leg.mirror!.slice(0, count + 1))
+      }
+      /** Step from the far copy of the world back onto the real one. Nothing appears to move. */
+      const comeHome = () => {
+        if (leg.wrap === 0) return
+        const center = map!.getCenter()
+        map!.setView([center.lat, center.lng - leg.wrap], map!.getZoom(), { animate: false })
+      }
       if (reduced) {
-        casing.setLatLngs(points)
-        line.setLatLngs(points)
+        draw(points.length - 1)
         return
       }
       map!.flyToBounds(L.latLngBounds(points), {
@@ -143,15 +158,13 @@ export function useFootprint(map: LeafletMap | null, places: Place[], filter: Pl
           if (!alive()) { resolve(); return }
           let t = Math.min(1, (now - started) / duration)
           t = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
-          const count = Math.max(1, Math.round(t * (points.length - 1)))
-          const slice = points.slice(0, count + 1)
-          casing.setLatLngs(slice)
-          line.setLatLngs(slice)
+          draw(Math.max(1, Math.round(t * (points.length - 1))))
           if (t < 1) requestAnimationFrame(frame)
           else resolve()
         }
         requestAnimationFrame(frame)
       })
+      if (alive()) comeHome()
     }
 
     let cursor = L.latLng(list[0]!.lat, list[0]!.lng)
@@ -159,7 +172,8 @@ export function useFootprint(map: LeafletMap | null, places: Place[], filter: Pl
       if (!alive()) return
       if (index > 0) {
         setMemory(null)
-        const destination = toward(cursor, L.latLng(list[index]!.lat, list[index]!.lng))
+        // Always travel between real positions; the leg itself knows the short way.
+        const destination = L.latLng(list[index]!.lat, list[index]!.lng)
         await travel(cursor, destination)
         cursor = destination
       }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Map as LeafletMap } from 'leaflet'
-import { IconCamera, IconFootprint, IconHeart, IconPlay, IconPlus, IconSettings, IconStop } from '../components/icons'
+import { IconCamera, IconFootprint, IconHeart, IconPlay, IconSettings, IconStop } from '../components/icons'
 import { MapView, type MapHandle } from '../components/MapView'
 import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
 import { PlaceSheet } from '../components/PlaceSheet'
@@ -104,7 +104,7 @@ export function HomePage({ store }: { store: BookStore }) {
       note: details.note,
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(saved))
-    toast(details.mode === 'wish' ? `${saved.name} 放进心愿了` : `${saved.name} 亮起来了`, {
+    toast(details.mode === 'wish' ? `${saved.name} 放进心愿了 ♡` : `${saved.name} 亮起来了 ✨`, {
       action: '撤销',
       onAction: () => {
         if (before) void restorePlace(before)
@@ -158,7 +158,7 @@ export function HomePage({ store }: { store: BookStore }) {
       return next
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(place))
-    undoable(`${place.name} 亮起来了`, before)
+    undoable(`${place.name} 亮起来了 ✨`, before)
   }
 
   /* -------------------------------------------------------------- invite */
@@ -296,15 +296,17 @@ export function HomePage({ store }: { store: BookStore }) {
 
       <header className="home__top">
         <div className="home__meta">
-          <p className="eyebrow">OUR LITTLE WORLD</p>
-          <h1 className="home__title">
-            {partnerJoined ? `${me.name} 和 ${partner.name} 的地图` : '我们的地图'}
-          </h1>
+          <p className="eyebrow home__names">
+            {partnerJoined
+              ? <>{me.emoji} {me.name} <span className="home__heart" aria-label="和">♥</span> {partner.name} {partner.emoji}</>
+              : 'OUR LITTLE WORLD'}
+          </p>
+          <h1 className="home__title">一起走过的地方</h1>
           <Collapse open={!empty}>
             <div className="stats" aria-label="旅行统计">
-              <span className="stat"><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
-              <span className="stat"><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
-              <span className="stat"><strong><RollingNumber value={stats.togetherCount} /></strong> 处一起</span>
+              <span className="stat"><span aria-hidden="true">🌍</span><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
+              <span className="stat"><span aria-hidden="true">🏙️</span><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
+              <span className="stat"><span aria-hidden="true">💞</span><strong><RollingNumber value={stats.togetherCount} /></strong> 一起</span>
             </div>
           </Collapse>
           <Collapse open={!partnerJoined}>
@@ -394,6 +396,7 @@ export function HomePage({ store }: { store: BookStore }) {
         </div>
 
         <section className="dock" aria-label="筛选与点亮">
+          <span className="tape tape--dock" aria-hidden="true" />
           <Collapse open={showFilters}>
             <div className="chips" role="group" aria-label="看谁的足迹">
               {filters.map((item) => (
@@ -422,7 +425,7 @@ export function HomePage({ store }: { store: BookStore }) {
               className="btn btn--primary"
               onClick={() => setSheet({ kind: 'form', mode: 'visited', initial: null })}
             >
-              <IconPlus size={18} />
+              <span className="sparkle" aria-hidden="true">✦</span>
               {empty ? '点亮第一个地方' : '点亮新地方'}
             </button>
             <button type="button" className="btn btn--soft" onClick={() => setSheet({ kind: 'wishes' })}>

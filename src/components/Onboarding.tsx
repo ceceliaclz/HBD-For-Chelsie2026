@@ -34,9 +34,17 @@ export function Onboarding({
   return (
     <main className="page">
       <section className="page__panel">
+        <div className="hero" aria-hidden="true">
+          <span className="hero__pin hero__pin--a">{profile.emoji}</span>
+          <svg className="hero__path" viewBox="0 0 200 60" fill="none">
+            <path d="M14 44 C 60 4, 140 4, 186 44" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 9" />
+          </svg>
+          <span className="hero__heart">♥</span>
+          <span className="hero__pin hero__pin--b">💌</span>
+        </div>
         <p className="eyebrow">COUPLE TRAVEL ATLAS</p>
         <h1 className="page__title">把我们去过的地方，<br />画成一张地图。</h1>
-        <p className="page__intro">先挑一只代表你的小动物。</p>
+        <p className="page__intro">每一次出发，都在我们的小世界里点亮一处。<br />先挑一只代表你的小动物吧。</p>
 
         <AvatarPicker value={profile} onChange={setProfile} disabled={creating} />
 

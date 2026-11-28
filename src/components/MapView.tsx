@@ -74,25 +74,32 @@ function escapeHtml(value: string): string {
   ))
 }
 
+/** A small, steady tilt per place — stickers are never stuck on perfectly straight. */
+function tilt(id: string): number {
+  let hash = 0
+  for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) | 0
+  return (Math.abs(hash) % 11) - 5
+}
+
 /** The pin's inner HTML. Everything is positioned in CSS around the map point. */
 export function placeMarkerHtml(place: Place, profiles: Profiles): string {
   const label = escapeHtml(markerLabel(place))
   const when = place.visitedOn ? `<span class="pin__date">${escapeHtml(prettyDate(place.visitedOn))}</span>` : ''
   const name = `<span class="pin__name">${label}${when}</span>`
   if (isWish(place)) {
-    return `<div class="pin pin--wish" data-visitor="${place.visitor}"><div class="pin__body"><span class="pin__stamp" title="${wishMark(place)}">♡</span>${name}</div></div>`
+    return `<div class="pin pin--wish" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp" title="${wishMark(place)}">♡</span>${name}</div></div>`
   }
   const photos = place.photos ?? []
   if (!photos.length) {
     const emoji = escapeHtml(visitorEmoji(profiles, place.visitor))
-    return `<div class="pin pin--stamp" data-visitor="${place.visitor}"><div class="pin__body"><span class="pin__stamp">${emoji}</span>${name}</div></div>`
+    return `<div class="pin pin--stamp" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp">${emoji}</span>${name}</div></div>`
   }
   const visible = photos.slice(-3)
   const shots = visible.map((photo, index) => (
     `<span class="pin__shot pin__shot--${visible.length}-${index}" style="background-image:url('${escapeHtml(photo)}')"></span>`
   )).join('')
   const count = photos.length > visible.length ? `<span class="pin__count">${photos.length}</span>` : ''
-  return `<div class="pin pin--photo" data-visitor="${place.visitor}"><div class="pin__body"><span class="pin__stack">${shots}<span class="pin__tape"></span>${count}</span>${name}</div></div>`
+  return `<div class="pin pin--photo" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stack">${shots}<span class="pin__tape"></span>${count}</span>${name}</div></div>`
 }
 
 interface MapColors {
@@ -143,7 +150,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
 }, ref) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const countriesLayerRef = useRef<L.GeoJSON | null>(null)
+  const countriesLayerRef = useRef<L.FeatureGroup | null>(null)
   const aurasLayerRef = useRef<L.GeoJSON | null>(null)
   const markersLayerRef = useRef<L.LayerGroup | null>(null)
   const liveMarkers = useRef(new Map<string, LiveMarker>())
@@ -356,7 +363,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     // Nothing a person could see has changed: leave the SVG alone.
     if (signature === shapeSignature.current) return
     shapeSignature.current = signature
-    countries.setStyle((feature) => styleCountry(feature, visited, colorsRef.current))
+    countries.setStyle(((feature: GeoJSON.Feature | undefined) => styleCountry(feature, visited, colorsRef.current)) as unknown as L.PathOptions)
     auras.clearLayers()
     auras.addData(cityAuraGeoJson(all, nextFilter, CITY_OUTLINE_SCALE_KM) as GeoJSON.GeoJsonObject)
   }
@@ -371,6 +378,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       // Fractional zoom lets "show everything" really fit a narrow phone.
       zoomSnap: 0.1,
       minZoom: 0.6,
+      // Drag past the edge and you are quietly brought back to the copy that has the pins.
+      worldCopyJump: true,
       maxZoom: 16,
       ...mapInteractionOptions,
     })
@@ -378,10 +387,14 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     colorsRef.current = readMapColors(container)
 
     const visited = visitedCountryCodes(placesRef.current, filterRef.current)
-    const countries = L.geoJSON(atlasCountriesData(), {
+    // The world is drawn three times side by side, so there is always map
+    // past the date line — a trip from China to America never runs off the edge.
+    const world = atlasCountriesData()
+    const countries = L.featureGroup([-360, 0, 360].map((shift) => L.geoJSON(world, {
       style: (feature) => ({ ...styleCountry(feature, visited, colorsRef.current), className: 'country-shape' }),
+      coordsToLatLng: (coords) => L.latLng(coords[1]!, coords[0]! + shift),
       interactive: false,
-    }).addTo(map)
+    }))).addTo(map)
     countriesLayerRef.current = countries
 
     const auras = L.geoJSON(
@@ -487,7 +500,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       shapeSignature.current = ''
       colorsRef.current = readMapColors(container)
       const nowVisited = visitedCountryCodes(placesRef.current, filterRef.current)
-      countries.setStyle((feature) => styleCountry(feature, nowVisited, colorsRef.current))
+      countries.setStyle(((feature: GeoJSON.Feature | undefined) => styleCountry(feature, nowVisited, colorsRef.current)) as unknown as L.PathOptions)
     }
     scheme?.addEventListener?.('change', onScheme)
 

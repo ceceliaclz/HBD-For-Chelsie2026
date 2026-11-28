@@ -156,10 +156,19 @@ export function JoinView({
   return (
     <main className="page">
       <section className="page__panel">
+        {hasHost && (
+          <div className="hero" aria-hidden="true">
+            <span className="hero__pin hero__pin--a">{host.emoji}</span>
+            <svg className="hero__path" viewBox="0 0 200 60" fill="none">
+              <path d="M14 44 C 60 4, 140 4, 186 44" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 9" />
+            </svg>
+            <span className="hero__heart">♥</span>
+            <span className="hero__pin hero__pin--b">{chosen.emoji}</span>
+          </div>
+        )}
         <p className="eyebrow">SAME MAP, TWO HEARTS</p>
         {hasHost ? (
           <h1 className="page__title page__title--small">
-            <span className="page__host" aria-hidden="true">{host.emoji}</span>
             {host.name} 邀请你<br />一起点亮地图
           </h1>
         ) : (
