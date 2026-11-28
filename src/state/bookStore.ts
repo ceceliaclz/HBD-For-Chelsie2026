@@ -237,7 +237,7 @@ export function useBookStore() {
       if (result.status === 'no-book') return 'idle'
       const status: SyncStatus = result.status === 'ok' ? 'synced' : result.status === 'pulled' ? 'failed' : 'offline'
       setSyncStatus(status)
-      if (result.morePhotos) window.setTimeout(() => { void syncRef.current() }, 1500)
+      if (result.morePhotos) window.setTimeout(() => { void syncRef.current() }, 200)
       return status
     } catch {
       if (sessionRef.current === startedFor) setSyncStatus('failed')
@@ -264,7 +264,7 @@ export function useBookStore() {
     }
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') void sync()
-    }, 30_000)
+    }, 10_000)
     window.addEventListener('focus', onFocus)
     window.addEventListener('online', onFocus)
     document.addEventListener('visibilitychange', onVisible)

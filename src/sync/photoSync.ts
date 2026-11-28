@@ -1,4 +1,5 @@
 import { photoRefs, withPhotos } from '../domain/photos'
+import type { Place } from '../domain/types'
 import { isRemoved } from '../domain/wishes'
 import { newId } from '../lib/id'
 import { META_KEYS } from '../storage/keys'
@@ -7,8 +8,12 @@ import { getSupabase } from './supabaseClient'
 import type { CloudPhoto } from './syncEngine'
 
 const BUCKET = 'map-photos'
-/** Photos moved per sync, each way. Keeps a sync short; the rest follow on the next ones. */
-const BATCH = 4
+/** Uploads per sync, and how many run side by side. The rest follow on the next sync. */
+const UPLOAD_BATCH = 12
+const UPLOADS_AT_ONCE = 4
+/** Offline copies fetched per sync. Showing a photo never waits for this. */
+const KEEP_BATCH = 18
+const DOWNLOADS_AT_ONCE = 6
 const MAX_BYTES = 1_000_000
 
 function removalsKey(bookId: string): string {
@@ -75,10 +80,11 @@ export async function syncPhotos(input: {
   if (!supabase) return false
   const { bookId, token, cloudPhotos } = input
   const storage = supabase.storage.from(BUCKET)
-  let more = false
 
   /* 1. Removals made here. */
   let pending = await pendingPhotoRemovals(bookId)
+  // The cloud's list was read before these removals reached it.
+  const removedHere = new Set(pending)
   for (const photoId of pending) {
     const { error } = await supabase.rpc('map_photo_remove', { p_book: bookId, p_token: token, p_id: photoId })
     if (error) throw error
@@ -87,7 +93,6 @@ export async function syncPhotos(input: {
     pending = pending.filter((id) => id !== photoId)
     await setMeta(removalsKey(bookId), pending)
   }
-  const removedHere = new Set(await pendingPhotoRemovals(bookId))
 
   const removedInCloud = new Set(cloudPhotos.filter((photo) => photo.removed).map((photo) => photo.id))
   const liveByPlace = new Map<string, CloudPhoto[]>()
@@ -96,99 +101,113 @@ export async function syncPhotos(input: {
     liveByPlace.set(photo.place_id, [...(liveByPlace.get(photo.place_id) ?? []), photo])
   }
 
-  let uploaded = 0
-  let downloaded = 0
-  let failed = 0
+  const publicUrl = (path: string) => storage.getPublicUrl(path).data.publicUrl
+  const uploads: Array<{ place: Place; dataUrl: string }> = []
+  const toKeep: Array<{ place: Place; ref: string; url: string }> = []
+
   for (const snapshot of await listPlaces()) {
     if (snapshot.bookId !== bookId) continue
     const refs = photoRefs(snapshot)
+    const have = new Set(refs.filter(Boolean))
+    const arriving = isRemoved(snapshot)
+      ? []
+      : (liveByPlace.get(snapshot.id) ?? []).filter((photo) => !have.has(photo.id))
 
-    /* 2. Photos the other person removed. */
-    if (refs.some((ref) => ref && removedInCloud.has(ref))) {
-      await changePlace(snapshot, (current) => {
+    /* 2. In one step, with no waiting: drop what the other person removed and
+          show what they added. A new photo appears at once, straight from its
+          address; the copy for offline use is fetched afterwards (step 4). */
+    let place = snapshot
+    if (arriving.length || refs.some((ref) => ref && removedInCloud.has(ref))) {
+      const stillPending = new Set(await pendingPhotoRemovals(bookId))
+      place = (await changePlace(snapshot, (current) => {
         const currentRefs = photoRefs(current)
         const keep = (current.photos ?? []).map((_, index) => !removedInCloud.has(currentRefs[index]!))
-        return withPhotos(
-          current,
-          (current.photos ?? []).filter((_, index) => keep[index]),
-          currentRefs.filter((_, index) => keep[index]),
-        )
-      })
+        const photos = (current.photos ?? []).filter((_, index) => keep[index])
+        const nextRefs = currentRefs.filter((_, index) => keep[index])
+        for (const photo of arriving) {
+          // Removed here a moment ago? Then it must not come back.
+          if (nextRefs.includes(photo.id) || stillPending.has(photo.id)) continue
+          photos.push(publicUrl(photo.path))
+          nextRefs.push(photo.id)
+        }
+        return withPhotos(current, photos, nextRefs)
+      })) ?? snapshot
     }
-    if (isRemoved(snapshot)) continue
+    if (isRemoved(place)) continue
 
-    /* 3. Photos that are only on this phone. */
-    const photos = snapshot.photos ?? []
-    for (let index = 0; index < photos.length; index += 1) {
-      if (refs[index] || !photos[index]!.startsWith('data:image/')) continue
-      if (uploaded >= BATCH) {
-        more = true
-        break
-      }
-      const dataUrl = photos[index]!
-      const id = newId()
-      const path = `${bookId}/${id}.jpg`
-      try {
-        const blob = await dataUrlToBlob(dataUrl)
-        // The cloud takes JPEGs up to 1 MB. Anything else stays on this phone.
-        if (blob.size > MAX_BYTES || !/^image\/jpe?g$/.test(blob.type)) continue
-        const { error: uploadError } = await storage.upload(path, blob, {
-          contentType: 'image/jpeg',
-          cacheControl: '31536000',
-        })
-        if (uploadError) throw uploadError
-        const { error } = await supabase.rpc('map_photo_add', {
-          p_book: bookId, p_token: token, p_id: id, p_place_id: snapshot.id, p_path: path,
-        })
-        if (error) throw error
-      } catch {
-        // One photo that will not travel must not hold up the others.
-        failed += 1
-        continue
-      }
-      uploaded += 1
-      // Find the photo again by its content: the person may have added or
-      // removed others while this one was travelling.
-      let stillHere = false
-      await changePlace(snapshot, (current) => {
-        const at = (current.photos ?? []).findIndex((photo, i) => photo === dataUrl && !photoRefs(current)[i])
-        if (at < 0) return current
-        stillHere = true
-        const nextRefs = photoRefs(current)
-        nextRefs[at] = id
-        return withPhotos(current, current.photos ?? [], nextRefs)
-      })
-      // Removed here while it was going up: take it back down.
-      if (!stillHere) await queuePhotoRemoval(bookId, id)
-    }
-
-    /* 4. Photos that are only in the cloud. */
-    const have = new Set(refs.filter(Boolean))
-    for (const photo of liveByPlace.get(snapshot.id) ?? []) {
-      if (have.has(photo.id)) continue
-      // Removed here a moment ago? Then it must not come back.
-      if ((await pendingPhotoRemovals(bookId)).includes(photo.id)) continue
-      if (downloaded >= BATCH) {
-        more = true
-        break
-      }
-      let dataUrl: string
-      try {
-        const response = await fetch(storage.getPublicUrl(photo.path).data.publicUrl)
-        if (!response.ok) continue
-        dataUrl = await blobToDataUrl(await response.blob())
-      } catch {
-        failed += 1
-        continue
-      }
-      downloaded += 1
-      await changePlace(snapshot, (current) => {
-        const currentRefs = photoRefs(current)
-        if (currentRefs.includes(photo.id)) return current
-        return withPhotos(current, [...(current.photos ?? []), dataUrl], [...currentRefs, photo.id])
-      })
-    }
+    const photos = place.photos ?? []
+    const placeRefs = photoRefs(place)
+    photos.forEach((photo, index) => {
+      if (!placeRefs[index] && photo.startsWith('data:image/')) uploads.push({ place, dataUrl: photo })
+      else if (placeRefs[index] && /^https?:/.test(photo)) toKeep.push({ place, ref: placeRefs[index]!, url: photo })
+    })
   }
-  void failed
-  return more
+
+  /* 3. Photos that are only on this phone go up, a few at a time side by side. */
+  await inParallel(uploads.slice(0, UPLOAD_BATCH), UPLOADS_AT_ONCE, async ({ place, dataUrl }) => {
+    const id = newId()
+    const path = `${bookId}/${id}.jpg`
+    try {
+      const blob = await dataUrlToBlob(dataUrl)
+      // The cloud takes JPEGs up to 1 MB. Anything else stays on this phone.
+      if (blob.size > MAX_BYTES || !/^image\/jpe?g$/.test(blob.type)) return
+      const { error: uploadError } = await storage.upload(path, blob, {
+        contentType: 'image/jpeg',
+        cacheControl: '31536000',
+      })
+      if (uploadError) throw uploadError
+      const { error } = await supabase.rpc('map_photo_add', {
+        p_book: bookId, p_token: token, p_id: id, p_place_id: place.id, p_path: path,
+      })
+      if (error) throw error
+    } catch {
+      // One photo that will not travel must not hold up the others.
+      return
+    }
+    // Find the photo again by its content: the person may have added or
+    // removed others while this one was travelling.
+    let stillHere = false
+    await changePlace(place, (current) => {
+      const at = (current.photos ?? []).findIndex((photo, i) => photo === dataUrl && !photoRefs(current)[i])
+      if (at < 0) return current
+      stillHere = true
+      const nextRefs = photoRefs(current)
+      nextRefs[at] = id
+      return withPhotos(current, current.photos ?? [], nextRefs)
+    })
+    // Removed here while it was going up: take it back down.
+    if (!stillHere) await queuePhotoRemoval(bookId, id)
+  })
+
+  /* 4. Photos shown from their address get a copy on this phone, for offline. */
+  await inParallel(toKeep.slice(0, KEEP_BATCH), DOWNLOADS_AT_ONCE, async ({ place, ref, url }) => {
+    let dataUrl: string
+    try {
+      const response = await fetch(url)
+      if (!response.ok) return
+      dataUrl = await blobToDataUrl(await response.blob())
+    } catch {
+      return
+    }
+    await changePlace(place, (current) => {
+      const at = photoRefs(current).indexOf(ref)
+      if (at < 0) return current
+      const photos = [...(current.photos ?? [])]
+      photos[at] = dataUrl
+      return withPhotos(current, photos, photoRefs(current))
+    })
+  })
+
+  return uploads.length > UPLOAD_BATCH || toKeep.length > KEEP_BATCH
+}
+
+async function inParallel<T>(items: T[], atOnce: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next]!
+      next += 1
+      await work(item)
+    }
+  }))
 }

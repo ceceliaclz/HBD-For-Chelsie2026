@@ -286,15 +286,36 @@ describe('invites and seats', () => {
       expect(after.photos).toEqual([mine.photos![1]])
     })
 
+    it('shows every photo from the other phone after a single sync, however many there are', async () => {
+      await saveSession(book, member)
+      const tokyo = place({ photos: Array.from({ length: 30 }, (_, index) => jpeg(`many${index}`)) })
+      await writePlace(tokyo)
+      for (let round = 0; round < 4; round += 1) await syncNow()
+      expect(cloud.files.size).toBe(30)
+
+      await clearAll()
+      await saveSession(book, { ...member, id: crypto.randomUUID(), role: 'dog', deviceToken: 'phone-b-token-0000002' })
+      const first = await syncNow()
+      const seen = (await listPlaces())[0]!
+      // All thirty are on the map at once; some are still shown from their
+      // address while the offline copies keep arriving.
+      expect(seen.photos).toHaveLength(30)
+      expect(seen.photos!.filter((photo) => photo.startsWith('http'))).toHaveLength(12)
+      expect(first.morePhotos).toBe(true)
+      await syncNow()
+      expect((await listPlaces())[0]!.photos!.every((photo) => photo.startsWith('data:image/jpeg'))).toBe(true)
+      expect(cloud.files.size).toBe(30)
+    })
+
     it('uploads a few photos per sync and says when more are waiting', async () => {
       await saveSession(book, member)
-      await writePlace(place({ photos: Array.from({ length: 6 }, (_, index) => jpeg(`p${index}`)) }))
+      await writePlace(place({ photos: Array.from({ length: 14 }, (_, index) => jpeg(`p${index}`)) }))
       const first = await syncNow()
       expect(first.morePhotos).toBe(true)
-      expect(cloud.files.size).toBe(4)
+      expect(cloud.files.size).toBe(12)
       const second = await syncNow()
       expect(second.morePhotos).toBe(false)
-      expect(cloud.files.size).toBe(6)
+      expect(cloud.files.size).toBe(14)
     })
 
     it('moves over by itself when the cloud becomes private while the page is open', async () => {

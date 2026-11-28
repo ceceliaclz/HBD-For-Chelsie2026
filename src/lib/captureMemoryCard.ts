@@ -40,6 +40,8 @@ const VISITOR_COLOR = { rabbit: '#ff6d8f', dog: '#5eb8c8', together: '#e2b656' }
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const image = new Image()
+    // Photos still shown from the cloud must be fetched in a way a canvas may draw.
+    if (!src.startsWith('data:')) image.crossOrigin = 'anonymous'
     image.onload = () => resolve(image)
     image.onerror = () => resolve(null)
     image.src = src
