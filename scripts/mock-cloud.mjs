@@ -14,8 +14,8 @@ export function sharedBookSeed() {
   return {
     couple_books: [{ id: SHARED_BOOK_ID, invite_code: 'X5MPHP', marker_pack: 'stars', created_at: '2026-08-13T11:38:42.613+00:00' }],
     members: [
-      { id: 'a149399d-ecd0-4325-9f00-22a91fade8dc', book_id: SHARED_BOOK_ID, role: 'rabbit', device_token: 'rabbit-phone', joined_at: '2026-08-19T11:13:14.389+00:00' },
-      { id: '803a85b8-d098-4bc0-b8b1-a058d7f48a33', book_id: SHARED_BOOK_ID, role: 'dog', device_token: 'dog-phone', joined_at: '2026-08-19T12:01:34.87+00:00' },
+      { id: 'a149399d-ecd0-4325-9f00-22a91fade8dc', book_id: SHARED_BOOK_ID, role: 'rabbit', device_token: 'rabbit-phone-token-0001', joined_at: '2026-08-19T11:13:14.389+00:00' },
+      { id: '803a85b8-d098-4bc0-b8b1-a058d7f48a33', book_id: SHARED_BOOK_ID, role: 'dog', device_token: 'dog-phone-token-000002', joined_at: '2026-08-19T12:01:34.87+00:00' },
     ],
     places: [
       place('洛杉矶', 'US', 34.0522, -118.2437, '2026-10-04', '2026-10-31'),
@@ -41,12 +41,18 @@ const UNIQUES = {
 }
 
 export function createMockCloud(options = {}) {
-  const db = { couple_books: [], members: [], places: [] }
+  const db = { couple_books: [], members: [], places: [], place_photos: [] }
+  /** Stored photo files: path → Buffer. */
+  const files = new Map()
   const config = {
     down: false,
     statusColumn: true,
     /** When true the cloud only accepts visited / wish, like a strict check constraint. */
     strictStatus: false,
+    /** supabase/01-private-maps-add.sql has been run: the map_* functions exist. */
+    privateApi: false,
+    /** supabase/02-private-maps-lock.sql has been run: the tables cannot be read directly. */
+    locked: false,
     ...options,
   }
   const log = []
@@ -169,6 +175,130 @@ export function createMockCloud(options = {}) {
     throw fail(405, 'PGRST000', 'method not allowed')
   }
 
+  /* The map_* functions of supabase/01-private-maps-add.sql, in JavaScript. */
+  function memberOf(bookId, token) {
+    const member = db.members.find((row) => row.book_id === bookId && row.device_token === token)
+    if (!member || !token || token.length < 16) throw fail(403, '42501', 'not a member of this map')
+    return member
+  }
+  const memberJson = (member, token) => ({
+    id: member.id, book_id: member.book_id, role: member.role, joined_at: member.joined_at,
+    device_token: member.device_token === token ? member.device_token : '',
+  })
+  const rpc = {
+    map_api_version: () => 1,
+    map_open({ p_code, p_token }) {
+      const book = db.couple_books.find((row) => row.invite_code === String(p_code).toUpperCase())
+      if (!book) return null
+      return { book, members: db.members.filter((row) => row.book_id === book.id).map((row) => memberJson(row, p_token)) }
+    },
+    map_claim({ p_code, p_role, p_token, p_member_id }) {
+      if (!p_token || p_token.length < 16) throw fail(400, '22023', 'a device token is required')
+      const book = db.couple_books.find((row) => row.invite_code === String(p_code).toUpperCase())
+      if (!book) throw fail(404, 'P0002', 'invite not found')
+      let seat = db.members.find((row) => row.book_id === book.id && row.role === p_role)
+      if (seat && seat.device_token === p_token) return memberJson(seat, p_token)
+      const elsewhere = db.members.find((row) => row.book_id === book.id && row.device_token === p_token && row !== seat)
+      if (!seat) {
+        if (elsewhere) {
+          elsewhere.role = p_role
+          return memberJson(elsewhere, p_token)
+        }
+        seat = { id: p_member_id, book_id: book.id, role: p_role, device_token: p_token, joined_at: new Date().toISOString() }
+        check('members', seat)
+        db.members.push(seat)
+        return memberJson(seat, p_token)
+      }
+      if (elsewhere) elsewhere.device_token = crypto.randomUUID()
+      seat.device_token = p_token
+      return memberJson(seat, p_token)
+    },
+    map_ensure({ p_book_id, p_code, p_marker_pack, p_created_at, p_member_id, p_role, p_token, p_joined_at }) {
+      if (!p_token || p_token.length < 16) throw fail(400, '22023', 'a device token is required')
+      const book = db.couple_books.find((row) => row.id === p_book_id)
+      const member = { id: p_member_id, book_id: p_book_id, role: p_role, device_token: p_token, joined_at: p_joined_at ?? new Date().toISOString() }
+      const insertMember = () => {
+        check('members', member)
+        const clash = conflict('members', member, null)
+        if (clash) throw fail(409, '23505', `duplicate key value violates unique constraint "${clash.name}"`)
+        db.members.push(member)
+      }
+      if (!book) {
+        const row = { id: p_book_id, invite_code: String(p_code).toUpperCase(), marker_pack: p_marker_pack ?? 'stars', created_at: p_created_at ?? new Date().toISOString() }
+        check('couple_books', row)
+        const clash = conflict('couple_books', row, null)
+        if (clash) throw fail(409, '23505', `duplicate key value violates unique constraint "${clash.name}"`)
+        db.couple_books.push(row)
+        insertMember()
+        return null
+      }
+      const mine = db.members.find((row) => row.id === p_member_id && row.book_id === p_book_id)
+      if (mine) {
+        if (mine.device_token !== p_token) {
+          if (String(p_code).toUpperCase() !== book.invite_code) throw fail(403, '42501', 'not a member of this map')
+          const clash = conflict('members', { ...mine, device_token: p_token }, mine)
+          if (clash) throw fail(409, '23505', `duplicate key value violates unique constraint "${clash.name}"`)
+          mine.device_token = p_token
+        }
+        return null
+      }
+      if (String(p_code).toUpperCase() !== book.invite_code) throw fail(403, '42501', 'not a member of this map')
+      insertMember()
+      return null
+    },
+    map_pull({ p_book, p_token }) {
+      memberOf(p_book, p_token)
+      return {
+        book: db.couple_books.find((row) => row.id === p_book),
+        members: db.members.filter((row) => row.book_id === p_book).map((row) => memberJson(row, p_token)),
+        places: db.places.filter((row) => row.book_id === p_book),
+        photos: db.place_photos.filter((row) => row.book_id === p_book).map(({ id, place_id, path, removed }) => ({ id, place_id, path, removed })),
+      }
+    },
+    map_push({ p_book, p_token, p_places }) {
+      memberOf(p_book, p_token)
+      let touched = 0
+      for (const incoming of p_places) {
+        const row = { wish_note: null, visited_on: null, ...incoming, status: incoming.status ?? 'visited', book_id: p_book }
+        check('places', row)
+        const existing = db.places.find((other) => other.book_id === p_book && other.place_type === row.place_type
+          && other.country_code === row.country_code && other.name === row.name)
+        if (!existing) {
+          if (db.places.some((other) => other.id === row.id)) throw fail(409, '23505', 'duplicate key value violates unique constraint "places_pkey"')
+          db.places.push(row)
+          touched += 1
+        } else if (Date.parse(row.updated_at) >= Date.parse(existing.updated_at)) {
+          Object.assign(existing, row, { id: existing.id })
+          touched += 1
+        }
+      }
+      return touched
+    },
+    map_set_names({ p_book, p_token, p_marker_pack }) {
+      memberOf(p_book, p_token)
+      db.couple_books.find((row) => row.id === p_book).marker_pack = p_marker_pack
+      return null
+    },
+    map_photo_add({ p_book, p_token, p_id, p_place_id, p_path }) {
+      memberOf(p_book, p_token)
+      if (!db.places.some((row) => row.id === p_place_id && row.book_id === p_book)) throw fail(409, '23503', 'that place is not on this map')
+      if (p_path !== `${p_book}/${p_id}.jpg`) throw fail(400, '22023', 'unexpected photo path')
+      if (!db.place_photos.some((row) => row.id === p_id)) {
+        db.place_photos.push({ id: p_id, book_id: p_book, place_id: p_place_id, path: p_path, removed: false, created_at: new Date().toISOString() })
+      }
+      return null
+    },
+    map_photo_remove({ p_book, p_token, p_id }) {
+      memberOf(p_book, p_token)
+      const photo = db.place_photos.find((row) => row.id === p_id && row.book_id === p_book)
+      if (photo) {
+        photo.removed = true
+        files.delete(photo.path)
+      }
+      return null
+    },
+  }
+
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost')
     const cors = {
@@ -185,13 +315,14 @@ export function createMockCloud(options = {}) {
     const chunks = []
     request.on('data', (chunk) => chunks.push(chunk))
     request.on('end', () => {
-      const text = Buffer.concat(chunks).toString('utf8')
+      const raw = Buffer.concat(chunks)
+      const text = /^\/storage\//.test(url.pathname) ? '' : raw.toString('utf8')
       const send = (status, body) => {
         response.writeHead(status, { ...cors, 'Content-Type': 'application/json' })
         response.end(body === null || body === undefined ? '' : JSON.stringify(body))
       }
       try {
-        if (url.pathname === '/__dump') return send(200, { db, log })
+        if (url.pathname === '/__dump') return send(200, { db, log, files: [...files.keys()] })
         if (url.pathname === '/__config') {
           Object.assign(config, JSON.parse(text || '{}'))
           return send(200, config)
@@ -199,11 +330,49 @@ export function createMockCloud(options = {}) {
         if (url.pathname === '/__seed') {
           const seed = JSON.parse(text || '{}')
           for (const table of Object.keys(db)) db[table] = seed[table] ?? []
+          files.clear()
           return send(200, { ok: true })
+        }
+
+        /* Storage: upload into a map's folder, open by exact address, never list. */
+        const upload = /^\/storage\/v1\/object\/map-photos\/(.+)$/.exec(url.pathname)
+        const open = /^\/storage\/v1\/object\/public\/map-photos\/(.+)$/.exec(url.pathname)
+        if (upload || open) {
+          if (config.down) return send(503, { message: 'service unavailable' })
+          if (!config.privateApi) return send(400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' })
+          if (open && request.method === 'GET') {
+            const file = files.get(decodeURIComponent(open[1]))
+            if (!file) return send(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
+            response.writeHead(200, { ...cors, 'Content-Type': 'image/jpeg' })
+            return response.end(file)
+          }
+          if (upload && request.method === 'POST') {
+            const path = decodeURIComponent(upload[1])
+            const folder = path.split('/')[0]
+            const allowed = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/.test(path) && db.couple_books.some((book) => book.id === folder)
+            if (!allowed) return send(400, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' })
+            if (raw.length > 1048576) return send(400, { statusCode: '413', error: 'Payload too large', message: 'too large' })
+            if (files.has(path)) return send(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' })
+            files.set(path, raw)
+            log.push(`UPLOAD ${path}`)
+            return send(200, { Key: `map-photos/${path}`, Id: crypto.randomUUID() })
+          }
+          return send(400, { statusCode: '403', error: 'Unauthorized', message: 'not allowed' })
+        }
+
+        const call = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname)
+        if (call) {
+          if (config.down) return send(503, { code: '503', message: 'service unavailable' })
+          if (!config.privateApi || !rpc[call[1]]) {
+            return send(404, { code: 'PGRST202', message: `Could not find the function public.${call[1]} in the schema cache`, details: null, hint: null })
+          }
+          log.push(`RPC ${call[1]}`)
+          return send(200, rpc[call[1]](text ? JSON.parse(text) : {}))
         }
         const match = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)
         if (!match) return send(404, { message: 'not found' })
         if (config.down) return send(503, { code: '503', message: 'service unavailable' })
+        if (config.locked) return send(403, { code: '42501', message: `permission denied for table ${match[1]}`, details: null, hint: null })
         const body = text ? JSON.parse(text) : null
         log.push(`${request.method} ${match[1]}${url.search}`)
         const result = handle(request.method, match[1], url.searchParams, body, request.headers.prefer ?? '')
@@ -224,8 +393,10 @@ export function createMockCloud(options = {}) {
     db,
     config,
     log,
+    files,
     seed(seed) {
       for (const table of Object.keys(db)) db[table] = structuredClone(seed[table] ?? [])
+      files.clear()
     },
     listen(port = 0) {
       return new Promise((resolve) => {

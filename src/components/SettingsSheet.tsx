@@ -13,6 +13,7 @@ export function SettingsSheet({
   member,
   profiles,
   partnerJoined,
+  photosTravel,
   syncStatus,
   inviting,
   onClose,
@@ -25,6 +26,7 @@ export function SettingsSheet({
   member: Member
   profiles: Profiles
   partnerJoined: boolean
+  photosTravel: boolean
   syncStatus: SyncStatus
   inviting: boolean
   onClose: () => void
@@ -113,7 +115,9 @@ export function SettingsSheet({
             ? '离线中 · 先存在这台设备上，联网后自动同步'
             : syncStatus === 'failed'
               ? '暂时没连上云端，稍后自动再试'
-              : '地点和日期会自动同步给 TA · 照片只存在各自的设备上'}
+              : photosTravel
+                ? '地点、日期和照片都会自动同步给 TA'
+                : '地点和日期会自动同步给 TA · 照片只存在各自的设备上'}
         </p>
       </div>
     </Sheet>

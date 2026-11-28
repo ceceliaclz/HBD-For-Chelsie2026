@@ -15,8 +15,10 @@ import {
   loadMember,
   mergeRemotePlaces,
   saveBook,
+  saveMember,
   setMeta,
 } from '../storage/localDb'
+import { syncPhotos } from './photoSync'
 import { getSupabase } from './supabaseClient'
 
 interface BookRow {
@@ -78,6 +80,65 @@ function cloud() {
   return supabase
 }
 
+/**
+ * Two generations of cloud. `private`: the map_* functions exist
+ * (supabase/01-private-maps-add.sql) and a phone only ever reaches its own
+ * map through them. `open`: the first version, tables read directly.
+ * The page works with either, and moves to `private` by itself once it is there.
+ */
+export type CloudMode = 'private' | 'open'
+
+let knownMode: CloudMode | null = null
+let openCheckedAt = 0
+/** While the cloud is still the old kind, look again this often for the new one. */
+const RECHECK_OPEN_MS = 60_000
+
+export async function cloudMode(): Promise<CloudMode> {
+  if (knownMode === 'private') return 'private'
+  if (knownMode === 'open' && Date.now() - openCheckedAt < RECHECK_OPEN_MS) return 'open'
+  const { data, error } = await cloud().rpc('map_api_version')
+  if (!error && typeof data === 'number' && data >= 1) {
+    knownMode = 'private'
+    return 'private'
+  }
+  const code = (error as SupabaseErrorLike | null)?.code ?? ''
+  // Only "there is no such function" means the old cloud. Anything else
+  // (offline, a hiccup) is an error, not a reason to use the open door.
+  if (code === 'PGRST202' || code === '42883' || code === '404') {
+    knownMode = 'open'
+    openCheckedAt = Date.now()
+    return 'open'
+  }
+  if (knownMode) return knownMode
+  throw error ?? new CloudUnavailableError()
+}
+
+interface SupabaseErrorLike {
+  code?: string
+  message?: string
+  details?: string
+}
+
+interface PullPayload {
+  book: BookRow | null
+  members: MemberRow[]
+  places: PlaceRow[]
+  photos: CloudPhoto[]
+}
+
+export interface CloudPhoto {
+  id: string
+  place_id: string
+  path: string
+  removed: boolean
+}
+
+async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await cloud().rpc(name, args)
+  if (error) throw error
+  return data as T
+}
+
 function toBook(row: BookRow): CoupleBook {
   return {
     id: row.id,
@@ -125,8 +186,16 @@ function memberRow(member: Member) {
   }
 }
 
+/** Moves places into another map. Their photos have to be uploaded there afresh. */
 export function rebindPlacesToBook(places: Place[], bookId: string): Place[] {
-  return places.map((place) => ({ ...place, bookId }))
+  return places.map((place) => {
+    if (place.bookId === bookId) return place
+    // A new id too: the old one still belongs to the row in the map it came from.
+    const next = { ...place, id: newId(), bookId }
+    if (next.photos?.length) next.photoRefs = next.photos.map(() => '')
+    else delete next.photoRefs
+    return next
+  })
 }
 
 /** When someone moves to the other seat, "mine" and "TA's" places move with them. */
@@ -155,17 +224,7 @@ async function loadMembers(bookId: string): Promise<Member[]> {
   return (data as MemberRow[]).map(toMember)
 }
 
-export async function inspectInvite(inviteCode: string, deviceToken: string): Promise<InviteView> {
-  const { data, error } = await cloud()
-    .from('couple_books')
-    .select('*')
-    .eq('invite_code', inviteCode)
-    .maybeSingle()
-  if (error) throw error
-  if (!data) throw new InviteNotFoundError()
-
-  const book = toBook(data as BookRow)
-  const members = await loadMembers(book.id)
+function inviteView(book: CoupleBook, members: Member[], deviceToken: string): InviteView {
   const taken = new Set(members.map((member) => member.role))
   return {
     book,
@@ -176,15 +235,45 @@ export async function inspectInvite(inviteCode: string, deviceToken: string): Pr
   }
 }
 
+export async function inspectInvite(inviteCode: string, deviceToken: string): Promise<InviteView> {
+  if ((await cloudMode()) === 'private') {
+    const found = await call<{ book: BookRow; members: MemberRow[] } | null>('map_open', {
+      p_code: inviteCode,
+      p_token: deviceToken,
+    })
+    if (!found) throw new InviteNotFoundError()
+    return inviteView(toBook(found.book), found.members.map(toMember), deviceToken)
+  }
+  const { data, error } = await cloud()
+    .from('couple_books')
+    .select('*')
+    .eq('invite_code', inviteCode)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) throw new InviteNotFoundError()
+
+  const book = toBook(data as BookRow)
+  return inviteView(book, await loadMembers(book.id), deviceToken)
+}
+
 /**
  * Sits this phone in a seat. An empty seat is simply taken; an occupied one
  * is handed over (a new phone, or cleared browser data).
  */
 export async function claimSeat(input: {
   bookId: string
+  inviteCode: string
   role: Role
   deviceToken: string
 }): Promise<Member> {
+  if ((await cloudMode()) === 'private') {
+    return toMember(await call<MemberRow>('map_claim', {
+      p_code: input.inviteCode,
+      p_role: input.role,
+      p_token: input.deviceToken,
+      p_member_id: newId(),
+    }))
+  }
   const supabase = cloud()
   const members = await loadMembers(input.bookId)
   const seat = members.find((member) => member.role === input.role)
@@ -240,8 +329,21 @@ export async function ensureSessionRemote(input: {
   book: CoupleBook
   member: Member
 }): Promise<void> {
-  const supabase = cloud()
   const { book, member } = input
+  if ((await cloudMode()) === 'private') {
+    await call('map_ensure', {
+      p_book_id: book.id,
+      p_code: book.inviteCode,
+      p_marker_pack: book.markerPack,
+      p_created_at: book.createdAt,
+      p_member_id: member.id,
+      p_role: member.role,
+      p_token: member.deviceToken,
+      p_joined_at: member.joinedAt,
+    })
+    return
+  }
+  const supabase = cloud()
   const { error: bookError } = await supabase.from('couple_books').upsert({
     id: book.id,
     invite_code: book.inviteCode,
@@ -280,6 +382,8 @@ async function wishColumnsReady(): Promise<boolean> {
 /** Test hook. */
 export function forgetCloudShape(): void {
   wishColumnsKnown = null
+  knownMode = null
+  openCheckedAt = 0
 }
 
 function placeRow(bookId: string, place: Place, withStatus: boolean) {
@@ -322,8 +426,17 @@ async function deleteRemotePlaces(bookId: string, places: Place[]): Promise<void
  * phone drops them too; if this cloud cannot store a tombstone, the rows are
  * deleted outright instead and the phone remembers that.
  */
-export async function pushPlaces(bookId: string, places: Place[]): Promise<void> {
+export async function pushPlaces(bookId: string, places: Place[], deviceToken = ''): Promise<void> {
   if (places.length === 0) return
+  if ((await cloudMode()) === 'private') {
+    // Tombstones are always welcome here, and the cloud keeps the newest copy.
+    await call('map_push', {
+      p_book: bookId,
+      p_token: deviceToken,
+      p_places: places.map((place) => placeRow(bookId, place, true)),
+    })
+    return
+  }
   const supabase = cloud()
   const withStatus = await wishColumnsReady()
   const hardMode = !withStatus || (await getMeta<string>(META_KEYS.removalMode)) === 'hard'
@@ -358,7 +471,13 @@ export async function pushPlaces(bookId: string, places: Place[]): Promise<void>
 /* --------------------------------------------------------------- profiles */
 
 /** Writes the names to the cloud, folded together with whatever is there now. */
-export async function pushProfiles(bookId: string, mine: StoredProfiles): Promise<string> {
+export async function pushProfiles(bookId: string, mine: StoredProfiles, deviceToken = ''): Promise<string> {
+  if ((await cloudMode()) === 'private') {
+    const pulled = await call<PullPayload>('map_pull', { p_book: bookId, p_token: deviceToken })
+    const markerPack = serializeProfiles(mergeProfiles(mine, parseProfiles(pulled.book?.marker_pack))!)
+    await call('map_set_names', { p_book: bookId, p_token: deviceToken, p_marker_pack: markerPack })
+    return markerPack
+  }
   const supabase = cloud()
   const { data, error } = await supabase
     .from('couple_books')
@@ -383,6 +502,9 @@ export interface SyncResult {
   places?: Place[]
   book?: CoupleBook
   partnerJoined?: boolean
+  /** Photos are still waiting to go up or come down; sync again soon. */
+  morePhotos?: boolean
+  mode?: CloudMode
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -404,54 +526,120 @@ function isInviteCodeClash(error: unknown): boolean {
 }
 
 async function runSync(): Promise<SyncResult> {
+  try {
+    return await runSyncOnce()
+  } catch (error) {
+    // The tables were just made private while this page was open: the old
+    // door is shut. Look for the new one right away instead of in a minute.
+    if (knownMode === 'open' && (error as SupabaseErrorLike | null)?.code === '42501') {
+      openCheckedAt = 0
+      if ((await cloudMode()) === 'private') return runSyncOnce()
+    }
+    throw error
+  }
+}
+
+async function runSyncOnce(): Promise<SyncResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { status: 'offline' }
 
   let [book, member] = await Promise.all([loadBook(), loadMember()])
   if (!book || !member) return { status: 'no-book' }
   if (!getSupabase()) return { status: 'offline' }
   const supabase = cloud()
+  const mode = await cloudMode()
+  const token = member.deviceToken
 
-  const knownHard = (await getMeta<string>(META_KEYS.removalMode)) === 'hard'
+  /** Introduce this map and this phone's seat to the cloud; a clash of invite codes gets a new code. */
+  const ensure = async () => {
+    try {
+      await ensureSessionRemote({ book: book!, member: member! })
+    } catch (error) {
+      if (!isInviteCodeClash(error)) throw error
+      // Another map already uses this code (one in a billion). Take a new one.
+      book = { ...book!, inviteCode: generateInviteCode() }
+      await ensureSessionRemote({ book, member: member! })
+      const current = await loadBook()
+      if (current?.id === book.id) await saveBook({ ...current, inviteCode: book.inviteCode })
+    }
+  }
+
+  let ensured = true
+  let pulled: PullPayload | null = null
+  let remotePlaces: Place[]
+  if (mode === 'private') {
+    // Here the phone must be known before it may read anything.
+    try {
+      await ensure()
+    } catch {
+      ensured = false
+    }
+    try {
+      pulled = await call<PullPayload>('map_pull', { p_book: book.id, p_token: token })
+      // The cloud knows this phone, whatever happened to the introduction.
+      ensured = true
+    } catch (error) {
+      if ((error as SupabaseErrorLike).code !== '42501') throw error
+      // The cloud does not recognise this phone in its seat (another device
+      // sat there meanwhile). The invite code is the key: sit back down.
+      const seat = await claimSeat({ bookId: book.id, inviteCode: book.inviteCode, role: member.role, deviceToken: token })
+      if (seat.id !== member.id) {
+        member = { ...member, id: seat.id, joinedAt: seat.joinedAt }
+        const current = await loadMember()
+        if (current?.bookId === book.id) await saveMember(member)
+      }
+      pulled = await call<PullPayload>('map_pull', { p_book: book.id, p_token: token })
+      ensured = true
+    }
+    remotePlaces = pulled.places.map(toPlace)
+  } else {
+    remotePlaces = await pullPlaces(book.id)
+  }
+
+  const knownHard = mode === 'open' && (
+    (await getMeta<string>(META_KEYS.removalMode)) === 'hard'
     || parseProfiles(book.markerPack)?.hard === true
-  const remotePlaces = await pullPlaces(book.id)
+  )
   // Show the cloud's places even when this phone cannot upload.
   const { places, dirty } = await mergeRemotePlaces(book.id, remotePlaces, { hardRemoval: knownHard })
 
   let partnerJoined: boolean | undefined
+  let morePhotos = false
   const startedWith = book.markerPack
   try {
-    try {
-      await ensureSessionRemote({ book, member })
-    } catch (error) {
-      if (!isInviteCodeClash(error)) throw error
-      // Another map already uses this code (one in a billion). Take a new one.
-      book = { ...book, inviteCode: generateInviteCode() }
-      await ensureSessionRemote({ book, member })
-      const current = await loadBook()
-      if (current?.id === book.id) await saveBook({ ...current, inviteCode: book.inviteCode })
-    }
-    await pushPlaces(book.id, dirty)
+    if (mode === 'open') await ensure()
+    else if (!ensured) throw new Error('seat not confirmed')
+    await pushPlaces(book.id, dirty, token)
 
-    const [{ data: bookData }, members] = await Promise.all([
-      supabase.from('couple_books').select('*').eq('id', book.id).maybeSingle(),
-      loadMembers(book.id),
-    ])
+    let theirsRaw: string | null
+    let members: Member[]
+    if (pulled) {
+      theirsRaw = pulled.book?.marker_pack ?? null
+      members = pulled.members.map(toMember)
+    } else {
+      const [{ data: bookData }, loaded] = await Promise.all([
+        supabase.from('couple_books').select('*').eq('id', book.id).maybeSingle(),
+        loadMembers(book.id),
+      ])
+      theirsRaw = (bookData as BookRow | null)?.marker_pack ?? null
+      members = loaded
+    }
     partnerJoined = members.some((other) => other.role !== member!.role)
     await setMeta(META_KEYS.partnerJoined, partnerJoined)
 
     let mine = parseProfiles(book.markerPack)
-    const hardNow = (await getMeta<string>(META_KEYS.removalMode)) === 'hard'
-    // Tell the other phone, through the map itself, that removals here are deletions.
-    if (hardNow && !mine?.hard) mine = { ...(mine ?? { at: 0 }), hard: true }
-    const theirsRaw = (bookData as BookRow | null)?.marker_pack ?? null
     const theirs = parseProfiles(theirsRaw)
-    if (theirs?.hard && !hardNow) await setMeta(META_KEYS.removalMode, 'hard')
+    if (mode === 'open') {
+      const hardNow = (await getMeta<string>(META_KEYS.removalMode)) === 'hard'
+      // Tell the other phone, through the map itself, that removals here are deletions.
+      if (hardNow && !mine?.hard) mine = { ...(mine ?? { at: 0 }), hard: true }
+      if (theirs?.hard && !hardNow) await setMeta(META_KEYS.removalMode, 'hard')
+    }
     const merged = mergeProfiles(mine, theirs)
     if (merged) {
       let markerPack = serializeProfiles(merged)
       // The cloud is missing something we know (or an old page version wiped it).
       if (markerPack !== (theirs ? serializeProfiles(theirs) : null)) {
-        markerPack = await pushProfiles(book.id, merged)
+        markerPack = await pushProfiles(book.id, merged, token)
       }
       book = { ...book, markerPack }
     }
@@ -464,8 +652,18 @@ async function runSync(): Promise<SyncResult> {
         book = current
       }
     }
+
+    if (pulled) {
+      // Photos travel last, a few at a time, so places are never kept waiting.
+      try {
+        morePhotos = await syncPhotos({ bookId: book.id, token, cloudPhotos: pulled.photos })
+      } catch {
+        // A photo that would not travel must not hold up places and dates;
+        // it is tried again on the next sync.
+      }
+    }
   } catch {
-    return { status: 'pulled', places, book, partnerJoined }
+    return { status: 'pulled', places, book, partnerJoined, mode }
   }
-  return { status: 'ok', places, book, partnerJoined }
+  return { status: 'ok', places, book, partnerJoined, morePhotos, mode }
 }

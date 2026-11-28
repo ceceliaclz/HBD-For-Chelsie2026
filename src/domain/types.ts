@@ -41,7 +41,12 @@ export interface Place {
   /** One line about why this place is a wish. Kept after it becomes a visit. */
   wishNote?: string
   visitedOn?: string
-  /** Local photo data URLs. Not synced. */
+  /** Photos as data URLs, kept on this phone so the map works offline. */
   photos?: string[]
+  /**
+   * For each photo, its id in the cloud — or '' while it has not been
+   * uploaded yet. Same length and order as `photos`.
+   */
+  photoRefs?: string[]
   updatedAt: string
 }

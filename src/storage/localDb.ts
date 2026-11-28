@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { CoupleBook, Member, Place } from '../domain/types'
 import { mergeVisitor } from '../domain/visitorUpgrade'
 import { isRemoved, isWish, mergeSamePlace } from '../domain/wishes'
+import { carryPhotos } from '../domain/photos'
 import { newId } from '../lib/id'
 import { META_KEYS, placeKey } from './keys'
 
@@ -100,10 +101,10 @@ export async function upsertPlace(incoming: Place): Promise<Place> {
           ...incoming,
           id: existing.id,
           visitor: mergeVisitor(existing.visitor, incoming.visitor),
-          photos: existing.photos,
           visitedOn: incoming.visitedOn ?? existing.visitedOn,
           updatedAt: incoming.updatedAt,
         }
+    next = carryPhotos(next, existing.photos?.length ? existing : incoming)
   }
   await tx.store.put(next)
   await tx.done
@@ -197,8 +198,7 @@ export async function mergeRemotePlaces(
     // Two local rows for one place (old data): keep the newer, fold photos in.
     const keep = newer(place, seen) ? place : seen
     const drop = keep === place ? seen : place
-    const photos = keep.photos?.length ? keep.photos : drop.photos
-    localByKey.set(key, photos?.length ? { ...keep, photos } : keep)
+    localByKey.set(key, carryPhotos(keep, keep.photos?.length ? keep : drop))
     await tx.store.delete(drop.id)
   }
 
@@ -220,11 +220,9 @@ export async function mergeRemotePlaces(
     const mineWins = newer(mine, cloud)
     const base = mineWins ? mine : cloud
     const other = mineWins ? cloud : mine
-    const next: Place = { ...base, id: cloud.id, bookId }
-    // Photos live only here. They stay even under a removal, so that an
-    // undo — on either phone — brings the place back with its photos.
-    if (mine.photos?.length) next.photos = mine.photos
-    else delete next.photos
+    // The photos kept on this phone stay with the place whichever copy wins —
+    // even under a removal, so an undo on either phone brings them back.
+    const next: Place = carryPhotos({ ...base, id: cloud.id, bookId }, mine)
     // If a wish replaces a visit, the visit's date is kept underneath, so
     // marking it visited again brings the date back.
     if (isWish(base) && !base.visitedOn && other.visitedOn) next.visitedOn = other.visitedOn
@@ -251,7 +249,12 @@ export async function mergeRemotePlaces(
       places.push(gone)
       continue
     }
-    const next = mine.bookId === bookId ? mine : { ...mine, bookId }
+    const next = mine.bookId === bookId
+      ? mine
+      // Moved here from another map: it needs an id of its own here, and its
+      // photos must be uploaded to this map.
+      : carryPhotos({ ...mine, id: newId(), bookId }, { photos: mine.photos })
+    if (next !== mine) await tx.store.delete(mine.id)
     if (next !== mine) await tx.store.put(next)
     places.push(next)
     dirty.push(next)

@@ -34,8 +34,9 @@ type OpenSheet =
 
 export function HomePage({ store }: { store: BookStore }) {
   const {
-    places, profiles, partnerJoined, syncStatus, news,
+    places, profiles, partnerJoined, photosTravel, syncStatus, news,
     addPlace, editPlace, restorePlace, removePlace, updateProfile, sync,
+    addPhotos: storePhotos, removePhoto: dropPhoto,
   } = store
   const book = store.book!
   const member = store.member!
@@ -129,12 +130,7 @@ export function HomePage({ store }: { store: BookStore }) {
       toast('这些照片打不开，换几张试试', { tone: 'warn' })
       return
     }
-    const before = await editPlace(place, (current) => ({
-      ...current,
-      photos: [...(current.photos ?? []), ...urls],
-      // The photos know when you were there, so you do not have to type it.
-      ...(photoDay && !current.visitedOn ? { visitedOn: photoDay } : {}),
-    }), { cloud: Boolean(photoDay) })
+    const before = await storePhotos(place, urls, photoDay)
     undoable(
       photoDay
         ? `加了 ${urls.length} 张照片，日期按照片记成 ${prettyDate(photoDay)}`
@@ -145,10 +141,7 @@ export function HomePage({ store }: { store: BookStore }) {
   }
 
   async function removePhoto(place: Place, index: number) {
-    const before = await editPlace(place, (current) => ({
-      ...current,
-      photos: (current.photos ?? []).filter((_, at) => at !== index),
-    }), { cloud: false })
+    const before = await dropPhoto(place, index)
     undoable('移走了 1 张照片', before, false)
   }
 
@@ -461,6 +454,7 @@ export function HomePage({ store }: { store: BookStore }) {
         countryName={countryName}
         profiles={profiles}
         myRole={member.role}
+        photosTravel={photosTravel}
         onClose={() => setSheet(null)}
         onVisitor={(visitor) => { if (openPlace) void editPlace(openPlace, (p) => ({ ...p, visitor })) }}
         onVisitedOn={(visitedOn) => {
@@ -500,6 +494,7 @@ export function HomePage({ store }: { store: BookStore }) {
         member={member}
         profiles={profiles}
         partnerJoined={partnerJoined}
+        photosTravel={photosTravel}
         syncStatus={syncStatus}
         inviting={inviting}
         onClose={() => setSheet(null)}

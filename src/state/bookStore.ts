@@ -10,6 +10,7 @@ import {
 } from '../domain/profiles'
 import type { CoupleBook, Member, Place, Role, Visitor } from '../domain/types'
 import { livePlaces } from '../domain/wishes'
+import { photoRefs, withPhotos } from '../domain/photos'
 import type { CityHit } from '../geo/citySearch'
 import { newId } from '../lib/id'
 import { META_KEYS, placeKey } from '../storage/keys'
@@ -40,6 +41,7 @@ import {
   SHARED_INVITE_CODE,
   type InviteView,
 } from '../sync/syncEngine'
+import { queuePhotoRemoval, reclaimPhotoRefs } from '../sync/photoSync'
 
 export interface BookSession {
   book: CoupleBook
@@ -102,6 +104,7 @@ async function enterInvitedBookNow(
   ])
   const member = await claimSeat({
     bookId: view.book.id,
+    inviteCode: view.book.inviteCode,
     role,
     deviceToken: await getDeviceToken(),
   })
@@ -111,7 +114,7 @@ async function enterInvitedBookNow(
     const stored = withProfile(view.profiles, role, profile)
     book = { ...book, markerPack: serializeProfiles(stored) }
     try {
-      book = { ...book, markerPack: await pushProfiles(book.id, stored) }
+      book = { ...book, markerPack: await pushProfiles(book.id, stored, member.deviceToken) }
     } catch {
       // Saved on this phone; the next sync writes the name to the cloud.
     }
@@ -159,6 +162,8 @@ export function useBookStore() {
   const [partnerJoined, setPartnerJoined] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
   const [news, setNews] = useState<RemoteNews | null>(null)
+  /** True once this cloud carries photos to the other phone. */
+  const [photosTravel, setPhotosTravel] = useState(false)
   const signatureRef = useRef('')
   const knownKeysRef = useRef<Set<string> | null>(null)
   const sessionRef = useRef<string | null>(null)
@@ -192,13 +197,15 @@ export function useBookStore() {
       loadBook(),
       loadMember(),
       getMeta<boolean>(META_KEYS.partnerJoined),
-    ]).then(([savedPlaces, savedBook, savedMember, savedPartner]) => {
+      getMeta<boolean>(META_KEYS.photosTravel),
+    ]).then(([savedPlaces, savedBook, savedMember, savedPartner, savedTravel]) => {
       if (!active) return
       showPlaces(savedPlaces)
       setBook(savedBook)
       setMember(savedMember)
       // Unknown on an old install: assume yes rather than nag for an invite.
       setPartnerJoined(savedPartner ?? Boolean(savedBook))
+      setPhotosTravel(savedTravel ?? false)
       sessionRef.current = savedBook?.id ?? null
       setReady(true)
     })
@@ -223,15 +230,23 @@ export function useBookStore() {
         ))
       }
       if (result.partnerJoined !== undefined) setPartnerJoined(result.partnerJoined)
+      if (result.mode) {
+        setPhotosTravel(result.mode === 'private')
+        void setMeta(META_KEYS.photosTravel, result.mode === 'private')
+      }
       if (result.status === 'no-book') return 'idle'
       const status: SyncStatus = result.status === 'ok' ? 'synced' : result.status === 'pulled' ? 'failed' : 'offline'
       setSyncStatus(status)
+      if (result.morePhotos) window.setTimeout(() => { void syncRef.current() }, 1500)
       return status
     } catch {
       if (sessionRef.current === startedFor) setSyncStatus('failed')
       return 'failed'
     }
   }, [showPlaces])
+
+  const syncRef = useRef(sync)
+  syncRef.current = sync
 
   /** Local change is already on screen; let the cloud know shortly after. */
   const syncSoon = useCallback(() => {
@@ -340,6 +355,15 @@ export function useBookStore() {
 
   /** Puts a place back exactly as it was (undo). */
   const restorePlace = useCallback(async (snapshot: Place, options: { cloud?: boolean } = {}) => {
+    // Photos coming back with the undo keep their place in the cloud if it
+    // has not heard of the removal yet; otherwise they go up again.
+    const here = (await listPlaces()).find((place) => place.id === snapshot.id || placeKey(place) === placeKey(snapshot))
+    const refs = await reclaimPhotoRefs(snapshot.bookId, photoRefs(snapshot), here ? photoRefs(here) : [])
+    snapshot = withPhotos(snapshot, snapshot.photos ?? [], refs)
+    // Photos added after the snapshot go away with the undo — in the cloud too.
+    for (const ref of here ? photoRefs(here) : []) {
+      if (ref && !refs.includes(ref)) await queuePhotoRemoval(snapshot.bookId, ref)
+    }
     const restored = await changePlace(snapshot, (current) => ({
       ...snapshot,
       id: current.id,
@@ -352,8 +376,35 @@ export function useBookStore() {
         : { ...snapshot, updatedAt: new Date().toISOString() })
     }
     await reload()
-    if (options.cloud !== false) syncSoon()
+    // Photos are synced too, so even a photo-only undo is worth a sync.
+    syncSoon()
   }, [reload, syncSoon])
+
+  const addPhotos = useCallback(async (target: Place, urls: string[], visitedOn?: string | null) => {
+    const before = await editPlace(target, (place) => ({
+      ...withPhotos(place, [...(place.photos ?? []), ...urls], [...photoRefs(place), ...urls.map(() => '')]),
+      // The photos know when you were there, so you do not have to type it.
+      ...(visitedOn && !place.visitedOn ? { visitedOn } : {}),
+    }), { cloud: Boolean(visitedOn) })
+    syncSoon()
+    return before
+  }, [editPlace, syncSoon])
+
+  const removePhoto = useCallback(async (target: Place, index: number) => {
+    let removedRef = ''
+    const before = await editPlace(target, (place) => {
+      const refs = photoRefs(place)
+      removedRef = refs[index] ?? ''
+      return withPhotos(
+        place,
+        (place.photos ?? []).filter((_, at) => at !== index),
+        refs.filter((_, at) => at !== index),
+      )
+    }, { cloud: false })
+    if (before && removedRef) await queuePhotoRemoval(before.bookId, removedRef)
+    syncSoon()
+    return before
+  }, [editPlace, syncSoon])
 
   const removePlace = useCallback((target: Place) => (
     editPlace(target, (place) => ({ ...place, status: 'removed' as const }))
@@ -382,6 +433,7 @@ export function useBookStore() {
     places,
     profiles,
     partnerJoined,
+    photosTravel,
     syncStatus,
     news,
     sync,
@@ -392,6 +444,8 @@ export function useBookStore() {
     editPlace,
     restorePlace,
     removePlace,
+    addPhotos,
+    removePhoto,
     updateProfile,
   }
 }

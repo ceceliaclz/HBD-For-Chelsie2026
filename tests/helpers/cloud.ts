@@ -7,8 +7,10 @@ export interface MockCloud {
     couple_books: Array<Record<string, unknown>>
     members: Array<Record<string, unknown>>
     places: Array<Record<string, unknown>>
+    place_photos: Array<Record<string, unknown>>
   }
-  config: { down: boolean; statusColumn: boolean; strictStatus: boolean }
+  config: { down: boolean; statusColumn: boolean; strictStatus: boolean; privateApi: boolean; locked: boolean }
+  files: Map<string, Uint8Array>
   log: string[]
   seed(seed: unknown): void
   listen(): Promise<number>

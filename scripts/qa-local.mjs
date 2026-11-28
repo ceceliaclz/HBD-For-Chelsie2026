@@ -16,7 +16,12 @@ import { chromium } from 'playwright-core'
 import { createMockCloud, sharedBookSeed } from './mock-cloud.mjs'
 import { servePages } from './serve-pages.mjs'
 
-const cloud = createMockCloud()
+// `private` is the cloud after supabase/01 + 02 have been run (maps are private,
+// photos sync); `open` is the cloud as it was first set up. The site must work on both.
+const MODE = process.argv[2] === 'open' ? 'open' : 'private'
+const PRIVATE = MODE === 'private'
+console.log(`— ${MODE} cloud —`)
+const cloud = createMockCloud({ privateApi: PRIVATE, locked: PRIVATE })
 cloud.seed(sharedBookSeed())
 const CLOUD = `http://127.0.0.1:${await cloud.listen()}`
 
@@ -104,7 +109,27 @@ await rabbit.getByRole('button',{name:'移除第 1 张照片'}).click(); await r
 ok('可以移走一张照片', (await rabbit.locator('.photos__item').count())===1)
 await rabbit.getByRole('button',{name:'关闭'}).click(); await rabbit.waitForTimeout(500)
 ok('地图标记变成照片', (await rabbit.locator('.pin--photo').count())===1)
-db=await dump(); ok('照片没有上传到云端', !JSON.stringify(db).includes('data:image'))
+db=await dump(); ok('数据库里不存照片本体', !JSON.stringify(db).includes('data:image'))
+if (PRIVATE) {
+  await rabbit.waitForTimeout(1500)
+  ok('照片已传到云端存储', cloud.files.size === 1 && cloud.db.place_photos.filter((row) => !row.removed).length === 1, `${cloud.files.size} 个文件`)
+  ok('撤销和移走的照片都已从云端撤下', cloud.db.place_photos.filter((row) => row.removed).every((row) => !cloud.files.has(row.path)))
+  await dog.evaluate(()=>window.dispatchEvent(new Event('focus'))); await dog.waitForTimeout(2000)
+  ok('另一台手机收到了照片', (await dog.locator('.pin--photo').count())===1)
+  await dog.locator('.pin__name',{hasText:'南京'}).dispatchEvent('click'); await dog.waitForTimeout(500)
+  ok('照片旁写明 TA 也能看到', (await dog.locator('.sheet').innerText()).includes('TA 也能看到'))
+  await dog.getByRole('button',{name:'移除第 1 张照片'}).click(); await dog.waitForTimeout(1800)
+  ok('对方移走照片后云端同步', cloud.db.place_photos.every((row) => row.removed) && cloud.files.size === 0)
+  await dog.getByRole('button',{name:'撤销'}).click(); await dog.waitForTimeout(2200)
+  ok('撤销后照片重新传上去', cloud.files.size === 1, `${cloud.files.size} 个文件`)
+  await dog.getByRole('button',{name:'关闭'}).click(); await dog.waitForTimeout(300)
+  await rabbit.evaluate(()=>window.dispatchEvent(new Event('focus'))); await rabbit.waitForTimeout(2500)
+  ok('自己这边照片仍是 1 张', (await rabbit.locator('.pin--photo').count())===1)
+  const direct = await fetch(`${CLOUD}/rest/v1/places?select=*`)
+  ok('绕过函数直接读表被拒绝', direct.status === 403)
+} else {
+  ok('旧云端上照片不上传', cloud.files.size === 0)
+}
 
 // ---------- remove with undo + tombstone to other phone
 await rabbit.locator('.pin__name',{hasText:'马尼拉'}).dispatchEvent('click'); await rabbit.waitForTimeout(500)
@@ -232,6 +257,7 @@ await rabbit.getByRole('button',{name:'回放'}).click(); await rabbit.waitForTi
 ok('回放中显示记忆卡', await rabbit.locator('.memory').isVisible())
 await rabbit.mouse.click(200,300); await rabbit.waitForTimeout(400)
 ok('碰一下地图就停下', (await rabbit.locator('.memory').count())===0 && await rabbit.getByRole('button',{name:'回放'}).isVisible())
+if (!PRIVATE) {
 // strict cloud (no tombstones)
 await cfg({strictStatus:true})
 await solo.reload(); await solo.waitForSelector('.home'); await solo.waitForTimeout(900)
@@ -239,6 +265,7 @@ await solo.locator('.pin__name').first().dispatchEvent('click'); await solo.wait
 await solo.getByRole('button',{name:'从地图上移除'}).click(); await solo.waitForTimeout(1800)
 db=await dump(); ok('云端不收墓碑时改为直接删除', db.places.filter(p=>p.book_id===mine.id).length===0)
 await cfg({strictStatus:false})
+}
 } finally {
   await browser.close()
   await pages.close()

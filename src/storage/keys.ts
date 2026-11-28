@@ -10,6 +10,10 @@ export const META_KEYS = {
   removalMode: 'removalMode',
   /** Per map: which places the cloud had at the last sync (key → updatedAt). */
   cloudSeen: 'cloudSeen',
+  /** Per map: cloud photo ids this phone removed and still has to tell the cloud about. */
+  photoRemovals: 'photoRemovals',
+  /** Whether this cloud syncs photos (remembered for offline opens). */
+  photosTravel: 'photosTravel',
 } as const
 
 export function placeKey(place: Pick<Place, 'placeType' | 'countryCode' | 'name'>): string {

@@ -26,10 +26,11 @@ beforeAll(async () => {
 afterAll(async () => {
   await cloud.close()
 })
+describe.each(['open', 'private'] as const)('on the %s cloud', (mode) => {
 beforeEach(async () => {
   await clearAll()
   cloud.seed(sharedBookSeed())
-  Object.assign(cloud.config, { down: false, statusColumn: true, strictStatus: false })
+  Object.assign(cloud.config, { down: false, statusColumn: true, strictStatus: false, privateApi: mode === 'private', locked: mode === 'private' })
   forgetCloudShape()
 })
 
@@ -138,4 +139,6 @@ describe('the first couple\'s links', () => {
       book_id: SHARED_BOOK_ID, visited_on: '2026-07-07', visitor: 'rabbit',
     })
   })
+})
+
 })

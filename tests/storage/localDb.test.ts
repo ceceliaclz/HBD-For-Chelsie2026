@@ -103,10 +103,14 @@ describe('mergeRemotePlaces', () => {
     const result = await mergeRemotePlaces('book1', [
       { ...base, id: 'cloud-a', name: 'Tokyo', updatedAt: '2026-02-01T00:00:00.000Z' },
     ])
-    expect(result.dirty.map((place) => [place.id, place.name, place.bookId]).sort()).toEqual([
-      ['b', 'Kyoto', 'book1'],
-      ['cloud-a', 'Tokyo', 'book1'],
+    expect(result.dirty.map((place) => [place.name, place.bookId]).sort()).toEqual([
+      ['Kyoto', 'book1'],
+      ['Tokyo', 'book1'],
     ])
+    expect(result.dirty.find((place) => place.name === 'Tokyo')?.id).toBe('cloud-a')
+    // Brought over from another map: a fresh id, so it cannot collide with the row left behind there.
+    expect(result.dirty.find((place) => place.name === 'Kyoto')?.id).not.toBe('b')
+    expect((await listPlaces()).map((place) => place.name).sort()).toEqual(['Kyoto', 'Tokyo'])
     expect(result.dirty.find((place) => place.name === 'Tokyo')?.visitedOn).toBe('2026-03-03')
   })
 

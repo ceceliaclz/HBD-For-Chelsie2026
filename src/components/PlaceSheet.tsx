@@ -15,6 +15,8 @@ export interface PlaceSheetProps {
   countryName?: string
   profiles: Profiles
   myRole: Role
+  /** Photos reach the other phone (true) or stay on this one (false). */
+  photosTravel: boolean
   onClose: () => void
   onVisitor: (visitor: Visitor) => void
   onVisitedOn: (visitedOn: string) => void
@@ -31,6 +33,7 @@ export function PlaceSheet({
   countryName,
   profiles,
   myRole,
+  photosTravel,
   onClose,
   onVisitor,
   onVisitedOn,
@@ -106,7 +109,7 @@ export function PlaceSheet({
             <div className="form__group">
               <span className="form__label">
                 照片{photos.length > 0 ? ` · ${photos.length} 张` : ''}
-                <small>只存在这台设备上</small>
+                <small>{photosTravel ? 'TA 也能看到' : '只存在这台设备上'}</small>
               </span>
               <div className="photos">
                 <label className="photos__add btn-like">

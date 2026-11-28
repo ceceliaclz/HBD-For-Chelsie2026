@@ -1,4 +1,5 @@
 import type { Place } from './types'
+import { carryPhotos } from './photos'
 import { mergeVisitor } from './visitorUpgrade'
 
 export function isWish(place: Place): boolean {
@@ -39,12 +40,11 @@ export function mergeSamePlace(existing: Place, incoming: Place): Place {
       id: existing.id,
       visitor: visit.visitor,
       ...(wishNote ? { wishNote } : {}),
-      photos: visit.photos?.length ? visit.photos : other.photos,
       visitedOn: visit.visitedOn ?? other.visitedOn,
       updatedAt: incoming.updatedAt,
     }
     merged.status = 'visited'
-    return merged
+    return carryPhotos(merged, visit.photos?.length ? visit : other)
   }
 
   const wishNote = keptNote(incoming) ?? keptNote(existing)
