@@ -1,17 +1,21 @@
+/** The two seats of a map. The names are historical: they are seat A and seat B. */
 export type Role = 'rabbit' | 'dog'
 
 export type Visitor = 'rabbit' | 'dog' | 'together'
 
-export type PlaceStatus = 'visited' | 'wish'
+/** `removed` is a tombstone so a deleted place stays deleted on the other phone. */
+export type PlaceStatus = 'visited' | 'wish' | 'removed'
 
 export type PlaceFilter = Visitor | 'all' | 'wish'
-
-export type MarkerPack = 'stars' | 'stamps' | 'animals'
 
 export interface CoupleBook {
   id: string
   inviteCode: string
-  markerPack: MarkerPack
+  /**
+   * Legacy column. It used to hold a marker style ("stars"); it now carries
+   * the two people's names and avatars (see domain/profiles.ts).
+   */
+  markerPack: string
   createdAt: string
 }
 
@@ -37,7 +41,7 @@ export interface Place {
   /** One line about why this place is a wish. Kept after it becomes a visit. */
   wishNote?: string
   visitedOn?: string
-  /** Local photo data URLs. Missing or empty means 待添加. Not synced. */
+  /** Local photo data URLs. Not synced. */
   photos?: string[]
   updatedAt: string
 }

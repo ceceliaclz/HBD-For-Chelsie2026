@@ -1,5 +1,6 @@
 import citySeed from '../data/cities-seed.json'
 import countriesGeoJson from '../../public/geo/countries-110m.json'
+import { COUNTRY_ZH } from './countryNames'
 
 export interface CityHit {
   name: string
@@ -28,11 +29,19 @@ interface CountryProperties {
   ISO_A2_EH?: string
 }
 
+type Ring = number[][]
+
 interface CountryGeoJson {
-  features: Array<{ properties: CountryProperties }>
+  features: Array<{
+    properties: CountryProperties
+    geometry:
+      | { type: 'Polygon'; coordinates: Ring[] }
+      | { type: 'MultiPolygon'; coordinates: Ring[][] }
+  }>
 }
 
-const countryProperties = (countriesGeoJson as CountryGeoJson).features
+const countryFeatures = (countriesGeoJson as unknown as CountryGeoJson).features
+const countryProperties = countryFeatures
 
 const COUNTRY_NAMES = Object.fromEntries(
   countryProperties.flatMap(({ properties }) => {
@@ -140,38 +149,170 @@ export function formatCityLabel(hit: Pick<CityHit, 'name' | 'nameZh'>): string {
   return hit.nameZh ? `${hit.nameZh} · ${hit.name}` : hit.name
 }
 
+/** The name to show for a country: Chinese when we have it. */
+export function countryLabel(countryCode: string, fallback?: string): string {
+  return COUNTRY_ZH[countryCode] ?? fallback ?? COUNTRY_NAMES[countryCode] ?? countryCode
+}
+
+// A few characters as written in Japan / Taiwan, folded to the mainland form,
+// so 東京 and 东京 find each other.
+const VARIANTS: Record<string, string> = {
+  東: '东', 廣: '广', 広: '广', 島: '岛', 縣: '县', 區: '区', 灣: '湾', 臺: '台', 濱: '滨', 浜: '滨',
+  岡: '冈', 戸: '户', 覇: '霸', 館: '馆', 沢: '泽', 澤: '泽', 長: '长', 児: '儿', 兒: '儿', 門: '门',
+  關: '关', 関: '关', 國: '国', 際: '际', 蘭: '兰', 羅: '罗', 馬: '马', 爾: '尔', 亞: '亚', 華: '华',
+  陽: '阳', 寧: '宁', 寶: '宝', 縄: '绳', 繩: '绳', 橋: '桥', 龍: '龙', 竜: '龙', 豐: '丰', 豊: '丰',
+  蓮: '莲', 義: '义', 雲: '云', 淺: '浅', 浅: '浅', 橫: '横', 嶺: '岭', 慶: '庆', 漢: '汉', 鎮: '镇',
+  園: '园', 樂: '乐', 楽: '乐', 業: '业', 萬: '万', 鳥: '鸟', 鹿: '鹿', 崎: '崎', 賀: '贺', 鐵: '铁',
+}
+
+function fold(value: string): string {
+  let out = ''
+  for (const char of normalize(value)) out += VARIANTS[char] ?? char
+  return out
+}
+
+interface IndexedCity {
+  hit: CityHit
+  cityNames: string[]
+  otherNames: string[]
+}
+
+let searchIndex: IndexedCity[] | null = null
+
+/** Built once, on the first search, so typing never re-normalizes every city. */
+function getSearchIndex(): IndexedCity[] {
+  if (searchIndex) return searchIndex
+  searchIndex = cities.map((hit) => ({
+    hit,
+    cityNames: [hit.name, hit.nameZh, ...(hit.aliases ?? [])]
+      .filter((value): value is string => Boolean(value))
+      .map(fold),
+    otherNames: [
+      hit.countryName,
+      hit.countryCode,
+      COUNTRY_ZH[hit.countryCode],
+      ...(COUNTRY_ENGLISH_ALIASES[hit.countryCode] ?? []),
+      ...(COUNTRY_ALIASES[hit.countryCode] ?? []),
+    ].filter((value): value is string => Boolean(value)).map(fold),
+  }))
+  return searchIndex
+}
+
 export function searchCities(query: string, limit = 8): CityHit[] {
-  const needle = normalize(query)
+  const needle = fold(query)
   if (!needle || limit <= 0) return []
 
-  return cities
-    .map((hit) => {
-      const cityNames = [hit.name, hit.nameZh, ...(hit.aliases ?? [])].filter(
-        (value): value is string => Boolean(value),
-      )
-      const countryNames = [
-        hit.countryName,
-        hit.countryCode,
-        ...(COUNTRY_ENGLISH_ALIASES[hit.countryCode] ?? []),
-        ...(COUNTRY_ALIASES[hit.countryCode] ?? []),
-      ]
-      const searchable = [...cityNames, ...countryNames].map(normalize)
-      const normalizedCityNames = cityNames.map(normalize)
-
-      const score = normalizedCityNames.some((value) => value.startsWith(needle))
+  const scored: Array<{ hit: CityHit; score: number }> = []
+  for (const { hit, cityNames, otherNames } of getSearchIndex()) {
+    const score = cityNames.some((value) => value === needle)
+      ? -1
+      : cityNames.some((value) => value.startsWith(needle))
         ? 0
-        : normalizedCityNames.some((value) => value.includes(needle))
+        : cityNames.some((value) => value.includes(needle))
           ? 1
-          : searchable.some((value) => value.startsWith(needle))
+          : otherNames.some((value) => value.startsWith(needle))
             ? 2
-            : searchable.some((value) => value.includes(needle))
+            : otherNames.some((value) => value.includes(needle))
               ? 3
-              : Number.POSITIVE_INFINITY
-
-      return { hit, score }
-    })
-    .filter(({ score }) => Number.isFinite(score))
-    .sort((a, b) => a.score - b.score || a.hit.name.localeCompare(b.hit.name))
+              : -2
+    if (score !== -2) scored.push({ hit, score })
+  }
+  return scored
+    .sort((a, b) => a.score - b.score
+      // Within a tie, places with a Chinese name first: they are the well-known ones.
+      || Number(Boolean(b.hit.nameZh)) - Number(Boolean(a.hit.nameZh))
+      || a.hit.name.localeCompare(b.hit.name))
     .slice(0, limit)
     .map(({ hit }) => hit)
+}
+
+/** The seed's own entry for a saved place. */
+export function findCity(name: string, countryCode: string): CityHit | undefined {
+  const needle = fold(name)
+  return getSearchIndex().find(({ hit, cityNames }) => (
+    hit.countryCode === countryCode && cityNames.includes(needle)
+  ))?.hit
+}
+
+export interface CountryHit {
+  countryCode: string
+  /** Chinese when we have it. */
+  label: string
+  englishName: string
+  lat: number
+  lng: number
+}
+
+let countryIndex: Array<{ hit: CountryHit; names: string[] }> | null = null
+
+function getCountryIndex() {
+  if (countryIndex) return countryIndex
+  countryIndex = []
+  const seen = new Set<string>()
+  for (const { properties, geometry } of countryFeatures) {
+    const code = properties.ISO_A2 !== '-99' ? properties.ISO_A2 : properties.ISO_A2_EH
+    const english = properties.NAME ?? properties.ADMIN
+    if (!code || !english || seen.has(code)) continue
+    seen.add(code)
+    // The pin goes in the middle of the biggest piece of land (not between
+    // a mainland and its far-away islands).
+    const rings = geometry.type === 'Polygon' ? [geometry.coordinates[0]!] : geometry.coordinates.map((polygon) => polygon[0]!)
+    let best = rings[0]!
+    let bestArea = -1
+    for (const ring of rings) {
+      let minX = 180, maxX = -180, minY = 90, maxY = -90
+      for (const [x, y] of ring) {
+        minX = Math.min(minX, x!); maxX = Math.max(maxX, x!)
+        minY = Math.min(minY, y!); maxY = Math.max(maxY, y!)
+      }
+      const area = (maxX - minX) * (maxY - minY)
+      if (area > bestArea) { bestArea = area; best = ring }
+    }
+    let x = 0
+    let y = 0
+    for (const point of best) { x += point[0]!; y += point[1]! }
+    countryIndex.push({
+      hit: {
+        countryCode: code,
+        label: countryLabel(code, english),
+        englishName: english,
+        lng: x / best.length,
+        lat: y / best.length,
+      },
+      names: [english, properties.ADMIN, code, COUNTRY_ZH[code], ...(COUNTRY_ALIASES[code] ?? [])]
+        .filter((value): value is string => Boolean(value))
+        .map(fold),
+    })
+  }
+  return countryIndex
+}
+
+/** Countries whose name starts with the query — "日本", "jap", "法". */
+export function searchCountries(query: string, limit = 2): CountryHit[] {
+  const needle = fold(query)
+  if (!needle || limit <= 0) return []
+  const ascii = /^[a-z]+$/.test(needle)
+  if (ascii && needle.length < 3) return []
+  return getCountryIndex()
+    .map(({ hit, names }) => ({
+      hit,
+      score: names.some((name) => name === needle) ? 0 : names.some((name) => name.startsWith(needle)) ? 1 : 9,
+    }))
+    .filter(({ score }) => score < 9)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map(({ hit }) => hit)
+}
+
+/** Build the search index while the page is idle, so the first keystroke is instant. */
+export function warmSearch(): void {
+  const run = () => {
+    getSearchIndex()
+    getCountryIndex()
+  }
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(run, { timeout: 4000 })
+  } else {
+    setTimeout(run, 1500)
+  }
 }

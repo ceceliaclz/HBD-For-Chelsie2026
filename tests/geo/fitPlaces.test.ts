@@ -47,7 +47,7 @@ describe('fitMapToPlaces', () => {
     })
 
     expect(setView).toHaveBeenCalledTimes(1)
-    expect(setView.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(6)
+    expect(setView.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(5)
     expect(fitBounds).not.toHaveBeenCalled()
   })
 })

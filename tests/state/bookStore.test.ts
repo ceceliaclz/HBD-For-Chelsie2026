@@ -1,287 +1,141 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseProfiles } from '../../src/domain/profiles'
+import { clearAll, getDeviceToken, listPlaces, loadBook, loadMember, saveSession, writePlace } from '../../src/storage/localDb'
+import { sharedBookSeed, startCloud, type MockCloud } from '../helpers/cloud'
+
+const holder = vi.hoisted(() => ({ client: null as unknown }))
+vi.mock('../../src/sync/supabaseClient', () => ({ getSupabase: () => holder.client }))
+
+import { createCoupleBook, enterInvitedBook, openSharedCoupleBook } from '../../src/state/bookStore'
 import {
-  clearAll,
-  listPlaces,
-  loadBook,
-  loadMember,
-  saveSession,
-  upsertPlace,
-} from '../../src/storage/localDb'
+  ORIGINAL_COUPLE_BOOK_ID,
+  SHARED_BOOK_ID,
+  forgetCloudShape,
+  inspectInvite,
+  syncNow,
+} from '../../src/sync/syncEngine'
 
-const syncMocks = vi.hoisted(() => ({
-  createBookRemote: vi.fn(),
-  joinBookRemote: vi.fn(),
-  mergePlacesByUpdatedAt: vi.fn((local: unknown[], remote: unknown[]) => [
-    ...local,
-    ...remote,
-  ]),
-  pullPlaces: vi.fn(),
-  pushDirtyPlaces: vi.fn(),
-  rebindPlacesToBook: vi.fn((places: Array<Record<string, unknown>>, bookId: string) =>
-    places.map((place) => ({ ...place, bookId }))),
-  resumeSharedBook: vi.fn(),
-  ORIGINAL_COUPLE_BOOK_ID: 'e5913c24-8892-45e9-a134-1951e064ea12',
-  syncNow: vi.fn(),
-}))
+let cloud: MockCloud
 
-const supabaseMocks = vi.hoisted(() => ({
-  getSupabase: vi.fn(),
-}))
-
-vi.mock('../../src/sync/syncEngine', () => syncMocks)
-vi.mock('../../src/sync/supabaseClient', () => supabaseMocks)
-
-import { createCoupleBook, changePlaceVisitedOn, initialSyncStatus, joinCoupleBook, openSharedCoupleBook } from '../../src/state/bookStore'
-
+beforeAll(async () => {
+  const started = await startCloud()
+  cloud = started.cloud
+  holder.client = started.client
+})
+afterAll(async () => {
+  await cloud.close()
+})
 beforeEach(async () => {
   await clearAll()
-  vi.clearAllMocks()
-  supabaseMocks.getSupabase.mockReturnValue(null)
+  cloud.seed(sharedBookSeed())
+  Object.assign(cloud.config, { down: false, statusColumn: true, strictStatus: false })
+  forgetCloudShape()
 })
 
-describe('initialSyncStatus', () => {
-  it('does not claim success before a completed sync', () => {
-    expect(initialSyncStatus({ online: true, configured: true })).toBe('offline')
-    expect(initialSyncStatus({ online: true, configured: false })).toBe('offline')
-    expect(initialSyncStatus({ online: false, configured: true })).toBe('offline')
+const tokyo = {
+  placeType: 'city' as const,
+  name: '东京',
+  countryCode: 'JP',
+  lat: 35.68,
+  lng: 139.69,
+}
+
+describe('creating a map', () => {
+  it('opens at once on this phone, even with the cloud down, and uploads later', async () => {
+    cloud.config.down = true
+    const { book, member } = await createCoupleBook({ name: '小满', emoji: '🐱' })
+    expect(member.role).toBe('rabbit')
+    expect(await loadBook()).toEqual(book)
+    expect(parseProfiles(book.markerPack)?.rabbit).toEqual({ name: '小满', emoji: '🐱' })
+    expect(cloud.db.couple_books).toHaveLength(1)
+
+    cloud.config.down = false
+    expect((await syncNow()).status).toBe('ok')
+    expect(cloud.db.couple_books.some((row) => row.id === book.id)).toBe(true)
   })
 })
 
-describe('book onboarding actions', () => {
-  it('creates and saves a local couple book when cloud sync is unavailable', async () => {
-    const result = await createCoupleBook('rabbit')
+describe('joining by invite', () => {
+  it('takes the free seat, names the joiner, and brings their own places along with seats swapped', async () => {
+    // Phone A makes a map.
+    const host = await createCoupleBook({ name: '小满', emoji: '🐱' })
+    await writePlace({ ...tokyo, id: crypto.randomUUID(), bookId: host.book.id, visitor: 'together', visitedOn: '2026-01-02', updatedAt: '2026-11-01T00:00:00.000Z' })
+    await syncNow()
 
-    expect(result.book.inviteCode).toHaveLength(6)
-    expect(result.member.role).toBe('rabbit')
-    expect(syncMocks.createBookRemote).not.toHaveBeenCalled()
-    expect(await loadBook()).toEqual(result.book)
-    expect(await loadMember()).toEqual(result.member)
+    // Phone B had its own map first, with a place only "I" visited.
+    await clearAll()
+    const own = await createCoupleBook({ name: '阿树', emoji: '🐻' })
+    await writePlace({ ...tokyo, name: '京都', id: crypto.randomUUID(), bookId: own.book.id, visitor: 'rabbit', photos: ['data:mine'], updatedAt: '2026-11-02T00:00:00.000Z' })
+
+    const view = await inspectInvite(host.book.inviteCode, await getDeviceToken())
+    const joined = await enterInvitedBook(view, 'dog', { name: '阿树', emoji: '🐻' })
+    await syncNow()
+
+    expect(joined.member.role).toBe('dog')
+    expect((await loadMember())?.bookId).toBe(host.book.id)
+    const places = await listPlaces()
+    expect(places.map((place) => place.name).sort()).toEqual(['东京', '京都'])
+    // "Mine" stays mine in the new seat, and the photo is still on this phone.
+    expect(places.find((place) => place.name === '京都')).toMatchObject({ visitor: 'dog', photos: ['data:mine'], bookId: host.book.id })
+    expect(cloud.db.places.filter((row) => row.book_id === host.book.id)).toHaveLength(2)
+    const names = parseProfiles(cloud.db.couple_books.find((row) => row.id === host.book.id)!.marker_pack as string)
+    expect(names).toMatchObject({ rabbit: { name: '小满' }, dog: { name: '阿树' } })
   })
 
-  it('still saves a local rabbit session when cloud creation fails', async () => {
-    supabaseMocks.getSupabase.mockReturnValue({})
-    syncMocks.createBookRemote.mockRejectedValue(new Error('network unavailable'))
+  it('reports the partner as joined on the host\'s next sync', async () => {
+    const host = await createCoupleBook({ name: '小满', emoji: '🐱' })
+    expect((await syncNow()).partnerJoined).toBe(false)
+    cloud.db.members.push({ id: crypto.randomUUID(), book_id: host.book.id, role: 'dog', device_token: 'b', joined_at: new Date().toISOString() })
+    expect((await syncNow()).partnerJoined).toBe(true)
+  })
+})
 
-    const result = await createCoupleBook('rabbit')
+describe('the first couple\'s links', () => {
+  it('?as=rabbit on a fresh phone opens their shared map with all twelve places and dates', async () => {
+    const { book, member } = await openSharedCoupleBook('rabbit')
+    const result = await syncNow()
 
-    expect(result.member.role).toBe('rabbit')
-    expect(await loadBook()).toEqual(result.book)
-    expect(await loadMember()).toEqual(result.member)
+    expect(book.id).toBe(SHARED_BOOK_ID)
+    expect(member).toMatchObject({ role: 'rabbit', id: 'a149399d-ecd0-4325-9f00-22a91fade8dc' })
+    const places = result.places!
+    expect(places).toHaveLength(12)
+    expect(places.find((place) => place.name === '洛杉矶')?.visitedOn).toBe('2026-10-04')
+    expect(places.find((place) => place.name === '大阪')?.visitedOn).toBe('2025-08-22')
+    expect(places.find((place) => place.name === '呼伦贝尔地区')?.visitedOn).toBeUndefined()
+    // Nothing in the cloud was changed by just opening it.
+    expect(cloud.db.places).toHaveLength(12)
+    expect(cloud.db.couple_books[0]!.marker_pack).toBe('stars')
   })
 
-  it('joins remotely, merges local and remote places, then uploads the union', async () => {
-    const book = {
-      id: 'book-remote',
-      inviteCode: 'MAP7YK',
-      markerPack: 'animals' as const,
-      createdAt: '2026-08-10T00:00:00.000Z',
-    }
-    syncMocks.joinBookRemote.mockResolvedValue({ book, members: [] })
-    await upsertPlace({
-      id: 'local-place',
-      bookId: 'old-local-book',
-      placeType: 'city',
-      name: '大阪',
-      countryCode: 'JP',
-      lat: 34.69,
-      lng: 135.5,
-      visitor: 'dog',
-      updatedAt: '2026-08-09T00:00:00.000Z',
-    })
-    syncMocks.pullPlaces.mockResolvedValue([
-      {
-        id: 'place-1',
-        bookId: book.id,
-        placeType: 'city',
-        name: '东京',
-        countryCode: 'JP',
-        lat: 35.67,
-        lng: 139.65,
-        visitor: 'rabbit',
-        updatedAt: '2026-08-10T00:00:00.000Z',
-      },
-    ])
-
-    const result = await joinCoupleBook('map7yk', 'dog')
-
-    expect(syncMocks.joinBookRemote).toHaveBeenCalledWith(expect.objectContaining({
-      inviteCode: 'MAP7YK',
-      member: expect.objectContaining({ role: 'dog' }),
-    }))
-    expect(result.book).toEqual(book)
-    expect((await loadMember())?.bookId).toBe(book.id)
-    expect(syncMocks.pushDirtyPlaces).toHaveBeenCalledWith(
-      book.id,
-      expect.arrayContaining([
-        expect.objectContaining({ name: '大阪', bookId: book.id }),
-        expect.objectContaining({ name: '东京', bookId: book.id }),
-      ]),
-    )
-    expect(await listPlaces()).toHaveLength(2)
-  })
-
-  it('keeps the original local places when pulling joined places fails', async () => {
-    const book = {
-      id: 'book-remote',
-      inviteCode: 'MAP7YK',
-      markerPack: 'animals' as const,
-      createdAt: '2026-08-10T00:00:00.000Z',
-    }
-    const localPlace = {
-      id: 'local-place',
-      bookId: book.id,
-      placeType: 'city' as const,
-      name: 'Osaka',
-      countryCode: 'JP',
-      lat: 34.69,
-      lng: 135.5,
-      visitor: 'dog' as const,
-      updatedAt: '2026-08-10T00:00:00.000Z',
-    }
-    await upsertPlace(localPlace)
-    syncMocks.joinBookRemote.mockResolvedValue({ book, members: [] })
-    syncMocks.pullPlaces.mockRejectedValue(new Error('network unavailable'))
-
-    await expect(joinCoupleBook('map7yk', 'dog'))
-      .rejects.toThrow('network unavailable')
-
-    expect(await loadBook()).toBeNull()
-    expect(await loadMember()).toBeNull()
-    expect(await listPlaces()).toEqual([localPlace])
-  })
-
-  it('replaces a different local book with the shared cloud places and their dates', async () => {
-    await upsertPlace({
-      id: 'empty-book-place',
-      bookId: 'new-book',
-      placeType: 'city',
-      name: '误开的地图',
-      countryCode: 'CN',
-      lat: 39.9,
-      lng: 116.4,
-      visitor: 'rabbit',
-      updatedAt: '2026-10-31T00:00:00.000Z',
-    })
-    const sharedBook = {
-      id: 'shared-book',
-      inviteCode: 'X5MPHP',
-      markerPack: 'stars' as const,
-      createdAt: '2026-08-13T00:00:00.000Z',
-    }
-    const sharedMember = {
-      id: 'rabbit-member',
-      bookId: sharedBook.id,
-      role: 'rabbit' as const,
-      deviceToken: 'this-device',
-      joinedAt: '2026-08-13T00:00:00.000Z',
-    }
-    syncMocks.resumeSharedBook.mockResolvedValue({
-      book: sharedBook,
-      member: sharedMember,
-      places: [{
-        id: 'nanjing',
-        bookId: sharedBook.id,
-        placeType: 'city',
-        name: '南京',
-        countryCode: 'CN',
-        lat: 32.06,
-        lng: 118.78,
-        visitor: 'together',
-        visitedOn: '2019-02-01',
-        updatedAt: '2026-08-13T00:00:00.000Z',
-      }],
-    })
-
-    const result = await openSharedCoupleBook('rabbit')
-
-    expect(result.book).toEqual(sharedBook)
-    expect(result.member).toEqual(sharedMember)
-    expect(syncMocks.pushDirtyPlaces).not.toHaveBeenCalled()
-    expect(await listPlaces()).toEqual([
-      expect.objectContaining({ name: '南京', visitedOn: '2019-02-01' }),
-    ])
-  })
-
-  it('uploads a place saved on the original shared book, including its date', async () => {
-    const originalBook = {
-      id: 'e5913c24-8892-45e9-a134-1951e064ea12',
-      inviteCode: '4XGECV',
-      markerPack: 'stars' as const,
-      createdAt: '2026-08-13T05:07:52.061Z',
-    }
-    await saveSession(originalBook, {
-      id: 'dog-member',
-      bookId: originalBook.id,
-      role: 'dog',
-      deviceToken: 'jiujiu-phone',
-      joinedAt: '2026-08-13T05:17:38.448Z',
-    })
-    await upsertPlace({
-      id: 'united-states',
-      bookId: originalBook.id,
-      placeType: 'country',
-      name: '美国',
-      countryCode: 'US',
-      lat: 39.8,
-      lng: -98.5,
-      visitor: 'dog',
-      visitedOn: '2024-07-04',
-      updatedAt: '2026-10-31T12:00:00.000Z',
-    })
-    const sharedBook = {
-      id: 'shared-book',
-      inviteCode: 'X5MPHP',
-      markerPack: 'stars' as const,
-      createdAt: '2026-08-13T11:38:42.613Z',
-    }
-    syncMocks.resumeSharedBook.mockResolvedValue({
-      book: sharedBook,
-      member: {
-        id: 'dog-member',
-        bookId: sharedBook.id,
-        role: 'dog',
-        deviceToken: 'jiujiu-phone',
-        joinedAt: '2026-08-19T12:01:34.870Z',
-      },
-      places: [],
-    })
+  it('keeps photos already on the phone when the link is opened again', async () => {
+    await openSharedCoupleBook('dog')
+    await syncNow()
+    const la = (await listPlaces()).find((place) => place.name === '洛杉矶')!
+    await writePlace({ ...la, photos: ['data:la-1', 'data:la-2'] })
 
     await openSharedCoupleBook('dog')
+    await syncNow()
 
-    expect(syncMocks.pushDirtyPlaces).toHaveBeenCalledWith(
-      sharedBook.id,
-      [expect.objectContaining({
-        name: '美国',
-        visitedOn: '2024-07-04',
-        bookId: sharedBook.id,
-      })],
-    )
-    expect(await listPlaces()).toEqual([
-      expect.objectContaining({ name: '美国', visitedOn: '2024-07-04' }),
-    ])
+    const again = (await listPlaces()).find((place) => place.name === '洛杉矶')!
+    expect(again.photos).toEqual(['data:la-1', 'data:la-2'])
+    expect(again.visitedOn).toBe('2026-10-04')
+    expect(cloud.db.places.find((row) => row.name === '洛杉矶')).toMatchObject({ visited_on: '2026-10-04' })
   })
 
-  it('lets a saved visit date be changed or cleared', async () => {
-    await upsertPlace({
-      id: 'los-angeles',
-      bookId: 'shared-book',
-      placeType: 'city',
-      name: '洛杉矶',
-      countryCode: 'US',
-      lat: 34.05,
-      lng: -118.24,
-      visitor: 'together',
-      visitedOn: '2026-10-01',
-      updatedAt: '2026-10-12T00:00:00.000Z',
+  it('carries a place saved on the map that came before the shared one, date included', async () => {
+    await saveSession(
+      { id: ORIGINAL_COUPLE_BOOK_ID, inviteCode: 'OLDONE', markerPack: 'stars', createdAt: '2026-08-01T00:00:00.000Z' },
+      { id: crypto.randomUUID(), bookId: ORIGINAL_COUPLE_BOOK_ID, role: 'rabbit', deviceToken: await getDeviceToken(), joinedAt: '2026-08-01T00:00:00.000Z' },
+    )
+    await writePlace({ ...tokyo, name: '黄山', countryCode: 'CN', id: crypto.randomUUID(), bookId: ORIGINAL_COUPLE_BOOK_ID, visitor: 'rabbit', visitedOn: '2026-07-07', updatedAt: '2026-08-02T00:00:00.000Z' })
+
+    await openSharedCoupleBook('rabbit')
+    await syncNow()
+
+    expect((await listPlaces()).filter((place) => place.status !== 'removed')).toHaveLength(13)
+    expect(cloud.db.places.find((row) => row.name === '黄山')).toMatchObject({
+      book_id: SHARED_BOOK_ID, visited_on: '2026-07-07', visitor: 'rabbit',
     })
-
-    await changePlaceVisitedOn('los-angeles', '2026-10-04')
-    expect(await listPlaces()).toEqual([
-      expect.objectContaining({ name: '洛杉矶', visitedOn: '2026-10-04' }),
-    ])
-
-    await changePlaceVisitedOn('los-angeles', '')
-    expect((await listPlaces())[0]?.visitedOn).toBeUndefined()
   })
 })

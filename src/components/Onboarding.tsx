@@ -1,70 +1,84 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import type { Role } from '../domain/types'
-import { RolePicker } from './RolePicker'
+import { AVATARS, type Profile } from '../domain/profiles'
+import { codeFromText } from '../lib/invite'
+import { Collapse } from '../ui/Collapse'
+import { AvatarPicker, finishedProfile } from './AvatarPicker'
 
-interface OnboardingProps {
-  onCreate: (role: Role) => Promise<unknown>
-}
-
-export function Onboarding({ onCreate }: OnboardingProps) {
-  const navigate = useNavigate()
-  const [role, setRole] = useState<Role | null>(null)
+export function Onboarding({
+  onCreate,
+  onJoinCode,
+}: {
+  onCreate: (profile: Profile) => Promise<unknown>
+  onJoinCode: (code: string) => void
+}) {
+  const [profile, setProfile] = useState<Profile>(AVATARS[0]!)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
+  const [joining, setJoining] = useState(false)
+  const [pasted, setPasted] = useState('')
 
-  const handleCreate = async () => {
-    if (!role) return
+  async function create() {
     setCreating(true)
     setError('')
     try {
-      await onCreate(role)
+      await onCreate(finishedProfile(profile))
     } catch {
-      setError('地图暂时没创建成功，请检查网络后重试')
+      setError('地图没铺开，再试一次？')
       setCreating(false)
     }
   }
 
+  const typedEnough = pasted.trim().length >= 6
+  const pastedCode = codeFromText(pasted)
+
   return (
-    <main className="onboarding-page">
-      <div className="onboarding-orbit" aria-hidden="true">✦</div>
-      <section className="onboarding-panel">
-        <p className="onboarding-kicker">COUPLE TRAVEL ATLAS</p>
-        <h1>把两个人的远方，<br />画成一张地图。</h1>
-        <p className="onboarding-intro">每一次出发，都在你们的世界里亮一颗星。</p>
+    <main className="page">
+      <section className="page__panel">
+        <p className="eyebrow">COUPLE TRAVEL ATLAS</p>
+        <h1 className="page__title">把我们去过的地方，<br />画成一张地图。</h1>
+        <p className="page__intro">先挑一只代表你的小动物。</p>
 
-        <div className="onboarding-actions">
-          <article className="onboarding-card onboarding-card--create">
-            <span aria-hidden="true">🗺️</span>
-            <div>
-              <h2>创建我们的地图</h2>
-              <p>先选一个代表你的角色</p>
-            </div>
-          </article>
-          <RolePicker value={role} onChange={setRole} disabled={creating} />
-          <button
-            type="button"
-            className="primary-action"
-            disabled={!role || creating}
-            onClick={() => void handleCreate()}
-          >
-            {creating ? '正在铺开地图…' : '开始记录旅程'}
-          </button>
-          {error && <p className="form-error" role="alert">{error}</p>}
+        <AvatarPicker value={profile} onChange={setProfile} disabled={creating} />
 
-          <button
-            type="button"
-            className="onboarding-card onboarding-card--join"
-            onClick={() => navigate('/join')}
-          >
-            <span aria-hidden="true">💌</span>
-            <div>
-              <strong>加入对方</strong>
-              <small>使用 6 位邀请码进入同一张地图</small>
-            </div>
-            <b aria-hidden="true">→</b>
-          </button>
-        </div>
+        <Collapse open={Boolean(error)}>
+          <p className="form-error" role="alert">{error}</p>
+        </Collapse>
+        <button type="button" className="btn btn--primary btn--block btn--big" disabled={creating} onClick={() => void create()}>
+          {creating ? '正在铺开地图…' : '开始点亮'}
+        </button>
+
+        <button
+          type="button"
+          className="btn btn--quiet btn--block"
+          aria-expanded={joining}
+          onClick={() => setJoining((on) => !on)}
+        >
+          TA 已经有地图了？用邀请链接加入
+        </button>
+        <Collapse open={joining}>
+          <label className="form__group">
+            <span className="form__label">把 TA 发来的链接或 6 位邀请码贴在这里</span>
+            <input
+              className="field"
+              type="text"
+              value={pasted}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="粘贴链接"
+              onChange={(event) => {
+                const text = event.target.value
+                setPasted(text)
+                // A recognisable link or code is all we need — go straight in.
+                const code = codeFromText(text)
+                if (code) onJoinCode(code)
+              }}
+            />
+          </label>
+          <Collapse open={typedEnough && !pastedCode}>
+            <p className="form-error" role="alert">没认出邀请码，让 TA 再发一次链接吧</p>
+          </Collapse>
+        </Collapse>
       </section>
     </main>
   )

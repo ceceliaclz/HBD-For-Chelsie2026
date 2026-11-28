@@ -4,6 +4,12 @@ export const META_KEYS = {
   deviceToken: 'deviceToken',
   book: 'book',
   member: 'member',
+  /** Whether the other seat has been taken, remembered for offline opens. */
+  partnerJoined: 'partnerJoined',
+  /** 'hard' when the cloud cannot store tombstones and rows are deleted outright. */
+  removalMode: 'removalMode',
+  /** Per map: which places the cloud had at the last sync (key → updatedAt). */
+  cloudSeen: 'cloudSeen',
 } as const
 
 export function placeKey(place: Pick<Place, 'placeType' | 'countryCode' | 'name'>): string {

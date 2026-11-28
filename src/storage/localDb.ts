@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { CoupleBook, Member, Place } from '../domain/types'
 import { mergeVisitor } from '../domain/visitorUpgrade'
-import { isWish, mergeSamePlace } from '../domain/wishes'
+import { isRemoved, isWish, mergeSamePlace } from '../domain/wishes'
 import { newId } from '../lib/id'
 import { META_KEYS, placeKey } from './keys'
 
@@ -16,6 +16,7 @@ interface CoupleTravelDB extends DBSchema {
   }
 }
 
+// Name and version are what keep everyone's saved places and photos. Do not change.
 const DB_NAME = 'couple-travel'
 const DB_VERSION = 1
 
@@ -33,29 +34,34 @@ function getDb(): Promise<IDBPDatabase<CoupleTravelDB>> {
   return dbPromise
 }
 
-export async function getDeviceToken(): Promise<string> {
+export async function getMeta<T>(key: string): Promise<T | undefined> {
   const db = await getDb()
-  const existing = (await db.get('meta', META_KEYS.deviceToken)) as string | undefined
+  return (await db.get('meta', key)) as T | undefined
+}
+
+export async function setMeta(key: string, value: unknown): Promise<void> {
+  const db = await getDb()
+  await db.put('meta', value, key)
+}
+
+export async function getDeviceToken(): Promise<string> {
+  const existing = await getMeta<string>(META_KEYS.deviceToken)
   if (existing) return existing
   const token = newId()
-  await db.put('meta', token, META_KEYS.deviceToken)
+  await setMeta(META_KEYS.deviceToken, token)
   return token
 }
 
 export async function saveBook(book: CoupleBook): Promise<void> {
-  const db = await getDb()
-  await db.put('meta', book, META_KEYS.book)
+  await setMeta(META_KEYS.book, book)
 }
 
 export async function loadBook(): Promise<CoupleBook | null> {
-  const db = await getDb()
-  const book = (await db.get('meta', META_KEYS.book)) as CoupleBook | undefined
-  return book ?? null
+  return (await getMeta<CoupleBook>(META_KEYS.book)) ?? null
 }
 
 export async function saveMember(member: Member): Promise<void> {
-  const db = await getDb()
-  await db.put('meta', member, META_KEYS.member)
+  await setMeta(META_KEYS.member, member)
 }
 
 export async function saveSession(book: CoupleBook, member: Member): Promise<void> {
@@ -69,39 +75,68 @@ export async function saveSession(book: CoupleBook, member: Member): Promise<voi
 }
 
 export async function loadMember(): Promise<Member | null> {
-  const db = await getDb()
-  const member = (await db.get('meta', META_KEYS.member)) as Member | undefined
-  return member ?? null
+  return (await getMeta<Member>(META_KEYS.member)) ?? null
 }
 
+/**
+ * Adding a place that is already there merges into it: a visit beats a wish,
+ * two different people become "together". A removed place starts over.
+ */
 export async function upsertPlace(incoming: Place): Promise<Place> {
   const db = await getDb()
+  const tx = db.transaction('places', 'readwrite')
   const key = placeKey(incoming)
-  const all = await db.getAll('places')
+  const all = await tx.store.getAll()
   const existing = all.find((p) => placeKey(p) === key)
 
-  if (existing) {
-    const merged: Place = isWish(existing) || isWish(incoming)
+  let next = incoming
+  if (existing && isRemoved(existing)) {
+    next = { ...incoming, id: existing.id }
+  } else if (existing) {
+    next = isWish(existing) || isWish(incoming)
       ? { ...mergeSamePlace(existing, incoming), id: existing.id }
       : {
           ...existing,
           ...incoming,
           id: existing.id,
           visitor: mergeVisitor(existing.visitor, incoming.visitor),
+          photos: existing.photos,
+          visitedOn: incoming.visitedOn ?? existing.visitedOn,
           updatedAt: incoming.updatedAt,
         }
-    await db.put('places', merged)
-    return merged
   }
-
-  await db.put('places', incoming)
-  return incoming
+  await tx.store.put(next)
+  await tx.done
+  return next
 }
 
+/** Writes exactly what is given. Used for edits, where the newest choice simply wins. */
 export async function writePlace(place: Place): Promise<Place> {
   const db = await getDb()
   await db.put('places', place)
   return place
+}
+
+export async function getPlace(id: string): Promise<Place | null> {
+  const db = await getDb()
+  return (await db.get('places', id)) ?? null
+}
+
+/** Read–change–write in one transaction, so a sync in the background cannot undo it. */
+export async function changePlace(
+  target: Pick<Place, 'id' | 'placeType' | 'countryCode' | 'name'>,
+  change: (current: Place) => Place | null,
+): Promise<Place | null> {
+  const db = await getDb()
+  const tx = db.transaction('places', 'readwrite')
+  // A sync may have given the place the cloud's id meanwhile; it is still the same place.
+  const key = placeKey(target)
+  const current = (await tx.store.get(target.id))
+    ?? (await tx.store.getAll()).find((place) => placeKey(place) === key)
+  const next = current ? change(current) : null
+  if (next) await tx.store.put(next)
+  await tx.done
+  return next
 }
 
 export async function listPlaces(): Promise<Place[]> {
@@ -117,6 +152,116 @@ export async function replaceAllPlaces(places: Place[]): Promise<void> {
     await tx.store.put(place)
   }
   await tx.done
+}
+
+function newer(a: Place, b: Place): boolean {
+  const at = Date.parse(a.updatedAt)
+  const bt = Date.parse(b.updatedAt)
+  if (at !== bt) return at > bt
+  // Same instant: a removal wins, so a deleted place does not flicker back.
+  return isRemoved(a) && !isRemoved(b)
+}
+
+const TOMBSTONE_KEEP_MS = 60 * 24 * 60 * 60 * 1000
+
+export interface MergeResult {
+  places: Place[]
+  /** Rows the cloud does not have yet, or has an older copy of. */
+  dirty: Place[]
+}
+
+/**
+ * Folds the cloud's places into this phone's, place by place, inside one
+ * transaction — anything added while the network was busy is kept.
+ * The newest copy of a place wins. Photos never leave the phone, so they
+ * are always carried over. The cloud's id is adopted so both phones agree.
+ */
+export async function mergeRemotePlaces(
+  bookId: string,
+  remote: Place[],
+  options: { hardRemoval?: boolean } = {},
+): Promise<MergeResult> {
+  const db = await getDb()
+  const seenKey = `${META_KEYS.cloudSeen}:${bookId}`
+  const seenBefore = ((await db.get('meta', seenKey)) ?? {}) as Record<string, string>
+  const tx = db.transaction('places', 'readwrite')
+  const local = await tx.store.getAll()
+  const localByKey = new Map<string, Place>()
+  for (const place of local) {
+    const key = placeKey(place)
+    const seen = localByKey.get(key)
+    if (!seen) {
+      localByKey.set(key, place)
+      continue
+    }
+    // Two local rows for one place (old data): keep the newer, fold photos in.
+    const keep = newer(place, seen) ? place : seen
+    const drop = keep === place ? seen : place
+    const photos = keep.photos?.length ? keep.photos : drop.photos
+    localByKey.set(key, photos?.length ? { ...keep, photos } : keep)
+    await tx.store.delete(drop.id)
+  }
+
+  const places: Place[] = []
+  const dirty: Place[] = []
+  const now = Date.now()
+  const seenKeys = new Set<string>()
+
+  for (const cloud of remote) {
+    const key = placeKey(cloud)
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const mine = localByKey.get(key)
+    if (!mine) {
+      await tx.store.put(cloud)
+      places.push(cloud)
+      continue
+    }
+    const mineWins = newer(mine, cloud)
+    const base = mineWins ? mine : cloud
+    const other = mineWins ? cloud : mine
+    const next: Place = { ...base, id: cloud.id, bookId }
+    // Photos live only here. They stay even under a removal, so that an
+    // undo — on either phone — brings the place back with its photos.
+    if (mine.photos?.length) next.photos = mine.photos
+    else delete next.photos
+    // If a wish replaces a visit, the visit's date is kept underneath, so
+    // marking it visited again brings the date back.
+    if (isWish(base) && !base.visitedOn && other.visitedOn) next.visitedOn = other.visitedOn
+    if (mine.id !== cloud.id) await tx.store.delete(mine.id)
+    await tx.store.put(next)
+    places.push(next)
+    if (mineWins) dirty.push(next)
+  }
+
+  for (const [key, mine] of localByKey) {
+    if (seenKeys.has(key)) continue
+    if (isRemoved(mine)) {
+      // The cloud no longer has it either. Forget old tombstones eventually.
+      if (now - Date.parse(mine.updatedAt) > TOMBSTONE_KEEP_MS) await tx.store.delete(mine.id)
+      else places.push(mine)
+      continue
+    }
+    const lastSeen = seenBefore[key]
+    if (options.hardRemoval && lastSeen && Date.parse(mine.updatedAt) <= Date.parse(lastSeen)) {
+      // On a cloud without tombstones a removal is a missing row: the cloud
+      // had this place, now it does not, and nothing changed here since.
+      const gone: Place = { ...mine, bookId, status: 'removed' }
+      await tx.store.put(gone)
+      places.push(gone)
+      continue
+    }
+    const next = mine.bookId === bookId ? mine : { ...mine, bookId }
+    if (next !== mine) await tx.store.put(next)
+    places.push(next)
+    dirty.push(next)
+  }
+
+  await tx.done
+  const seenNow: Record<string, string> = {}
+  for (const cloud of remote) seenNow[placeKey(cloud)] = cloud.updatedAt
+  await db.put('meta', seenNow, seenKey)
+  return { places, dirty }
 }
 
 export async function clearAll(): Promise<void> {

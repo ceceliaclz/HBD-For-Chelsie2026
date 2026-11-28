@@ -1,6 +1,7 @@
 create table if not exists couple_books (
   id uuid primary key,
   invite_code text unique not null check (char_length(invite_code) = 6),
+  -- Legacy name. Holds the two people's names and avatars as JSON; 'stars' means "not set".
   marker_pack text not null default 'stars',
   created_at timestamptz not null default now()
 );
@@ -25,6 +26,9 @@ create table if not exists places (
   lng double precision not null,
   visitor text not null check (visitor in ('rabbit', 'dog', 'together')),
   visited_on date null,
+  -- visited | wish | removed (a tombstone, so a removal reaches the other phone)
+  status text not null default 'visited',
+  wish_note text null,
   updated_at timestamptz not null,
   unique (book_id, place_type, country_code, name)
 );

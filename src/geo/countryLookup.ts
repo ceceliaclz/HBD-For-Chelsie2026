@@ -77,7 +77,7 @@ export function visitedCountryCodes(
   if (filter === 'wish') return codes
 
   for (const place of places) {
-    if (isWish(place)) continue
+    if (isWish(place) || place.status === 'removed') continue
     const code = normalizedCountryCode(place.countryCode)
     if (code && (filter === 'all' || place.visitor === filter)) {
       codes.add(code)

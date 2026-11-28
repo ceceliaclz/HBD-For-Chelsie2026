@@ -1,300 +1,399 @@
-import { useCallback, useEffect, useState } from 'react'
-import { generateInviteCode, normalizeInviteCode } from '../domain/inviteCode'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { generateInviteCode } from '../domain/inviteCode'
+import {
+  parseProfiles,
+  resolveProfiles,
+  serializeProfiles,
+  withProfile,
+  type Profile,
+  type Profiles,
+} from '../domain/profiles'
 import type { CoupleBook, Member, Place, Role, Visitor } from '../domain/types'
+import { livePlaces } from '../domain/wishes'
 import type { CityHit } from '../geo/citySearch'
 import { newId } from '../lib/id'
+import { META_KEYS, placeKey } from '../storage/keys'
 import {
+  changePlace,
   getDeviceToken,
+  getMeta,
   listPlaces,
   loadBook,
   loadMember,
   replaceAllPlaces,
+  saveBook,
   saveSession,
+  setMeta,
   upsertPlace,
   writePlace,
 } from '../storage/localDb'
 import {
-  createBookRemote,
-  joinBookRemote,
-  mergePlacesByUpdatedAt,
-  pullPlaces,
-  pushDirtyPlaces,
+  claimSeat,
+  inspectInvite,
+  isOriginalBook,
+  pushProfiles,
   rebindPlacesToBook,
-  resumeSharedBook,
-  ORIGINAL_COUPLE_BOOK_ID,
+  runExclusive,
+  swapSeats,
   syncNow,
+  ORIGINAL_COUPLE_BOOK_ID,
+  SHARED_INVITE_CODE,
+  type InviteView,
 } from '../sync/syncEngine'
-import { getSupabase } from '../sync/supabaseClient'
-
-const DEV_BOOK_ID = 'local-dev-book'
 
 export interface BookSession {
   book: CoupleBook
   member: Member
 }
 
-export type SyncStatus = 'synced' | 'offline' | 'failed'
+/** `idle` until the first sync answers, so nothing claims "offline" on open. */
+export type SyncStatus = 'idle' | 'synced' | 'offline' | 'failed'
 
-export function initialSyncStatus(_input: {
-  online: boolean
-  configured: boolean
-}): SyncStatus {
-  return 'offline'
+export interface PlaceInput extends CityHit {
+  placeType: Place['placeType']
 }
 
-interface BookStoreOptions {
-  syncLifecycle?: boolean
-}
+/* ---------------------------------------------------------------- actions */
 
-export async function createCoupleBook(role: Role): Promise<BookSession> {
-  const now = new Date().toISOString()
+export async function createCoupleBook(profile: Profile): Promise<BookSession> {
+  const now = new Date()
   const book: CoupleBook = {
     id: newId(),
     inviteCode: generateInviteCode(),
-    markerPack: 'stars',
-    createdAt: now,
+    markerPack: serializeProfiles(withProfile(null, 'rabbit', profile, now.getTime())),
+    createdAt: now.toISOString(),
   }
   const member: Member = {
     id: newId(),
     bookId: book.id,
-    role,
+    role: 'rabbit',
     deviceToken: await getDeviceToken(),
-    joinedAt: now,
+    joinedAt: now.toISOString(),
   }
 
-  if (getSupabase()) {
-    try {
-      await createBookRemote({ book, member })
-    } catch {
-      // Cloud can be down. The map still opens on this device.
-    }
-  }
+  // The map opens on this phone right away; the cloud catches up on the next sync.
   await saveSession(book, member)
+  await setMeta(META_KEYS.partnerJoined, false)
   return { book, member }
 }
 
-export async function openSharedCoupleBook(role: Role): Promise<BookSession> {
-  const localBook = await loadBook()
-  const localPlaces = await listPlaces()
-  const { book, member, places: remotePlaces } = await resumeSharedBook({
+/**
+ * Sits this phone in `role` of the invited map and brings along whatever was
+ * already saved here, so nothing a person lit up is ever left behind.
+ */
+export function enterInvitedBook(
+  view: InviteView,
+  role: Role,
+  profile?: Profile,
+): Promise<BookSession> {
+  // Not while a sync of the previous map is still writing.
+  return runExclusive(() => enterInvitedBookNow(view, role, profile))
+}
+
+async function enterInvitedBookNow(
+  view: InviteView,
+  role: Role,
+  profile?: Profile,
+): Promise<BookSession> {
+  const [localBook, localMember, localPlaces] = await Promise.all([
+    loadBook(),
+    loadMember(),
+    listPlaces(),
+  ])
+  const member = await claimSeat({
+    bookId: view.book.id,
     role,
     deviceToken: await getDeviceToken(),
   })
-  const carryLocalPlaces = localBook?.id === book.id || localBook?.id === ORIGINAL_COUPLE_BOOK_ID
-  const nextPlaces = carryLocalPlaces
-    ? mergePlacesByUpdatedAt(rebindPlacesToBook(localPlaces, book.id), remotePlaces)
-    : remotePlaces
-  await saveSession(book, member)
-  await replaceAllPlaces(nextPlaces)
-  if (carryLocalPlaces) {
+
+  let book = view.book
+  if (profile) {
+    const stored = withProfile(view.profiles, role, profile)
+    book = { ...book, markerPack: serializeProfiles(stored) }
     try {
-      await pushDirtyPlaces(book.id, nextPlaces)
+      book = { ...book, markerPack: await pushProfiles(book.id, stored) }
     } catch {
-      // The shared cities are already on this phone. Upload can retry later.
+      // Saved on this phone; the next sync writes the name to the cloud.
     }
   }
-  return { book, member }
-}
 
-export async function changePlaceVisitedOn(placeId: string, visitedOn: string): Promise<Place | null> {
-  const current = (await listPlaces()).find((place) => place.id === placeId)
-  if (!current) return null
-  const next: Place = { ...current, updatedAt: new Date().toISOString() }
-  if (visitedOn) next.visitedOn = visitedOn
-  else delete next.visitedOn
-  return writePlace(next)
-}
-
-export async function joinCoupleBook(code: string, role: Role): Promise<BookSession> {
-  const localPlaces = await listPlaces()
-  const member: Member = {
-    id: newId(),
-    bookId: '',
-    role,
-    deviceToken: await getDeviceToken(),
-    joinedAt: new Date().toISOString(),
-  }
-  const { book } = await joinBookRemote({
-    inviteCode: normalizeInviteCode(code),
-    member,
-  })
-  const joinedMember = { ...member, bookId: book.id }
-  const reboundLocalPlaces = rebindPlacesToBook(localPlaces, book.id)
-  const remotePlaces = await pullPlaces(book.id)
-  const mergedPlaces = mergePlacesByUpdatedAt(
-    reboundLocalPlaces,
-    remotePlaces,
+  const sameBook = localBook?.id === book.id
+  const movedSeat = !sameBook && localMember !== null && localMember.role !== role
+    && localBook?.id !== ORIGINAL_COUPLE_BOOK_ID
+  const carried = rebindPlacesToBook(
+    movedSeat ? swapSeats(localPlaces) : localPlaces,
+    book.id,
   )
-  await pushDirtyPlaces(book.id, mergedPlaces)
-  await saveSession(book, joinedMember)
-  await replaceAllPlaces(mergedPlaces)
-  return { book, member: joinedMember }
+  await saveSession(book, member)
+  await replaceAllPlaces(carried)
+  await setMeta(META_KEYS.partnerJoined, view.members.some((other) => other.role !== role))
+  return { book, member }
 }
 
-export function useBookStore(initialPlaces?: Place[], options: BookStoreOptions = {}) {
-  const [places, setPlaces] = useState<Place[]>(initialPlaces ?? [])
+/** The first couple's old links: ?as=rabbit / ?as=dog open their shared map. */
+export async function openSharedCoupleBook(role: Role): Promise<BookSession> {
+  const view = await inspectInvite(SHARED_INVITE_CODE, await getDeviceToken())
+  return enterInvitedBook(view, role)
+}
+
+/* ------------------------------------------------------------------ store */
+
+function placesSignature(places: Place[]): string {
+  return places
+    .map((place) => `${place.id}|${place.updatedAt}|${place.status ?? ''}|${place.visitor}|${place.photos?.length ?? 0}`)
+    .sort()
+    .join('\n')
+}
+
+export interface RemoteNews {
+  /** Places that arrived from the other phone since the last look. */
+  places: Place[]
+  at: number
+}
+
+export function useBookStore() {
+  const [allPlaces, setAllPlaces] = useState<Place[]>([])
   const [book, setBook] = useState<CoupleBook | null>(null)
   const [member, setMember] = useState<Member | null>(null)
-  const [ready, setReady] = useState(initialPlaces !== undefined)
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
-    initialSyncStatus({
-      online: typeof navigator !== 'undefined' ? navigator.onLine : false,
-      configured: getSupabase() !== null,
-    }),
-  )
+  const [ready, setReady] = useState(false)
+  const [partnerJoined, setPartnerJoined] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const [news, setNews] = useState<RemoteNews | null>(null)
+  const signatureRef = useRef('')
+  const knownKeysRef = useRef<Set<string> | null>(null)
+  const sessionRef = useRef<string | null>(null)
+  /** After joining, the whole map arrives at once — that is not "news". */
+  const quietRef = useRef(false)
+  const syncTimer = useRef<number | undefined>(undefined)
+
+  const showPlaces = useCallback((next: Place[], fromCloud = false) => {
+    const signature = placesSignature(next)
+    const live = livePlaces(next)
+    if (fromCloud && quietRef.current) {
+      quietRef.current = false
+    } else if (fromCloud && knownKeysRef.current) {
+      const fresh = live.filter((place) => !knownKeysRef.current!.has(placeKey(place)))
+      if (fresh.length) setNews({ places: fresh, at: Date.now() })
+    }
+    knownKeysRef.current = new Set(live.map(placeKey))
+    if (signature === signatureRef.current) return
+    signatureRef.current = signature
+    setAllPlaces(next)
+  }, [])
+
+  const reload = useCallback(async () => {
+    showPlaces(await listPlaces())
+  }, [showPlaces])
 
   useEffect(() => {
     let active = true
-    if (initialPlaces !== undefined) {
-      setPlaces(initialPlaces)
+    void Promise.all([
+      listPlaces(),
+      loadBook(),
+      loadMember(),
+      getMeta<boolean>(META_KEYS.partnerJoined),
+    ]).then(([savedPlaces, savedBook, savedMember, savedPartner]) => {
+      if (!active) return
+      showPlaces(savedPlaces)
+      setBook(savedBook)
+      setMember(savedMember)
+      // Unknown on an old install: assume yes rather than nag for an invite.
+      setPartnerJoined(savedPartner ?? Boolean(savedBook))
+      sessionRef.current = savedBook?.id ?? null
       setReady(true)
-      return () => {
-        active = false
-      }
-    }
-
-    void Promise.all([listPlaces(), loadBook(), loadMember()]).then(([savedPlaces, savedBook, savedMember]) => {
-      if (active) {
-        setPlaces(savedPlaces)
-        setBook(savedBook)
-        setMember(savedMember)
-        setReady(true)
-      }
     })
     return () => {
       active = false
     }
-  }, [initialPlaces])
+  }, [showPlaces])
 
-  const runSync = useCallback(async () => {
+  const sync = useCallback(async (): Promise<SyncStatus> => {
+    const startedFor = sessionRef.current
     try {
       const result = await syncNow()
-      if (result === 'ok' || result === 'pulled') setPlaces(await listPlaces())
-      setSyncStatus(result === 'ok' ? 'synced' : result === 'pulled' ? 'failed' : 'offline')
-      return result
+      if (sessionRef.current !== startedFor) return 'idle'
+      // Read again rather than trust the merge's snapshot: the person may have
+      // edited something while the network was busy, and their edit is newer.
+      if (result.places) showPlaces(await listPlaces(), true)
+      if (result.book) {
+        setBook((current) => (
+          current && current.id === result.book!.id && current.markerPack !== result.book!.markerPack
+            ? { ...current, markerPack: result.book!.markerPack }
+            : current
+        ))
+      }
+      if (result.partnerJoined !== undefined) setPartnerJoined(result.partnerJoined)
+      if (result.status === 'no-book') return 'idle'
+      const status: SyncStatus = result.status === 'ok' ? 'synced' : result.status === 'pulled' ? 'failed' : 'offline'
+      setSyncStatus(status)
+      return status
     } catch {
-      setSyncStatus('failed')
-      return 'failed' as const
+      if (sessionRef.current === startedFor) setSyncStatus('failed')
+      return 'failed'
     }
-  }, [])
+  }, [showPlaces])
 
+  /** Local change is already on screen; let the cloud know shortly after. */
+  const syncSoon = useCallback(() => {
+    window.clearTimeout(syncTimer.current)
+    syncTimer.current = window.setTimeout(() => { void sync() }, 500)
+  }, [sync])
+
+  const hasSession = ready && book !== null && member !== null
   useEffect(() => {
-    if (!options.syncLifecycle || !ready) return
-    void runSync()
-  }, [options.syncLifecycle, ready, runSync])
-
-  useEffect(() => {
-    if (!options.syncLifecycle) return
-
-    const syncWhenFocused = () => {
-      void runSync()
+    if (!hasSession) return
+    void sync()
+    const onFocus = () => { void sync() }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void sync()
     }
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void runSync()
+      if (document.visibilityState === 'visible') void sync()
     }, 30_000)
-
-    window.addEventListener('focus', syncWhenFocused)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('online', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
-      window.removeEventListener('focus', syncWhenFocused)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('online', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(intervalId)
+      window.clearTimeout(syncTimer.current)
     }
-  }, [options.syncLifecycle, runSync])
+  }, [hasSession, sync, book?.id])
+
+  const adopt = useCallback(async (session: BookSession) => {
+    sessionRef.current = session.book.id
+    knownKeysRef.current = null
+    quietRef.current = true
+    signatureRef.current = ''
+    setSyncStatus('idle')
+    setNews(null)
+    setBook(session.book)
+    setMember(session.member)
+    setPartnerJoined((await getMeta<boolean>(META_KEYS.partnerJoined)) ?? false)
+    showPlaces(await listPlaces())
+  }, [showPlaces])
+
+  const createBook = useCallback(async (profile: Profile) => {
+    const session = await createCoupleBook(profile)
+    await adopt(session)
+    return session
+  }, [adopt])
+
+  const enterInvite = useCallback(async (view: InviteView, role: Role, profile?: Profile) => {
+    const session = await enterInvitedBook(view, role, profile)
+    await adopt(session)
+    return session
+  }, [adopt])
+
+  const openShared = useCallback(async (role: Role) => {
+    const session = await openSharedCoupleBook(role)
+    await adopt(session)
+    return session
+  }, [adopt])
 
   const addPlace = useCallback(async (
-    hit: CityHit & { placeType: Place['placeType'] },
+    hit: PlaceInput,
     visitor: Visitor,
-    visitedOn?: string,
-    wish?: { note?: string },
-  ) => {
-    const book = await loadBook()
-    const note = wish?.note?.trim()
-    await upsertPlace({
+    options: { visitedOn?: string; wish?: boolean; note?: string } = {},
+  ): Promise<Place> => {
+    const current = await loadBook()
+    const note = options.note?.trim()
+    const saved = await upsertPlace({
       id: newId(),
-      bookId: book?.id ?? DEV_BOOK_ID,
+      bookId: current?.id ?? '',
       placeType: hit.placeType,
-      // Prefer Chinese label on the map when available.
+      // Prefer the Chinese label on the map when there is one.
       name: hit.nameZh ?? hit.name,
       countryCode: hit.countryCode,
       lat: hit.lat,
       lng: hit.lng,
       visitor,
-      ...(wish ? { status: 'wish' as const } : {}),
+      ...(options.wish ? { status: 'wish' as const } : {}),
       ...(note ? { wishNote: note } : {}),
-      ...(!wish && visitedOn ? { visitedOn } : {}),
+      ...(!options.wish && options.visitedOn ? { visitedOn: options.visitedOn } : {}),
       updatedAt: new Date().toISOString(),
     })
-    setPlaces(await listPlaces())
-    await runSync()
-  }, [runSync])
+    await reload()
+    syncSoon()
+    return saved
+  }, [reload, syncSoon])
 
-  const attachPhotos = useCallback(async (placeId: string, photos: string[]) => {
-    if (!photos.length) return
-    const current = (await listPlaces()).find((place) => place.id === placeId)
-    if (!current) return
-    await upsertPlace({
-      ...current,
-      photos: [...(current.photos ?? []), ...photos],
-      updatedAt: new Date().toISOString(),
+  /** Edits one place. Returns the place as it was, so the change can be undone. */
+  const editPlace = useCallback(async (
+    target: Place,
+    change: (place: Place) => Place,
+    options: { cloud?: boolean } = {},
+  ): Promise<Place | null> => {
+    let before: Place | null = null
+    await changePlace(target, (current) => {
+      before = current
+      const next = change({ ...current })
+      // Photos stay on this phone, so adding one is not news for the cloud.
+      return options.cloud === false ? next : { ...next, updatedAt: new Date().toISOString() }
     })
-    setPlaces(await listPlaces())
-  }, [])
+    await reload()
+    if (options.cloud !== false) syncSoon()
+    return before
+  }, [reload, syncSoon])
 
-  const makeVisited = useCallback(async (placeId: string) => {
-    const current = (await listPlaces()).find((place) => place.id === placeId)
-    if (!current || current.status !== 'wish') return
-    const next: Place = { ...current, updatedAt: new Date().toISOString() }
-    delete next.status
-    await writePlace(next)
-    setPlaces(await listPlaces())
-    await runSync()
-  }, [runSync])
+  /** Puts a place back exactly as it was (undo). */
+  const restorePlace = useCallback(async (snapshot: Place, options: { cloud?: boolean } = {}) => {
+    const restored = await changePlace(snapshot, (current) => ({
+      ...snapshot,
+      id: current.id,
+      bookId: current.bookId,
+      updatedAt: options.cloud === false ? current.updatedAt : new Date().toISOString(),
+    }))
+    if (!restored) {
+      await writePlace(options.cloud === false
+        ? snapshot
+        : { ...snapshot, updatedAt: new Date().toISOString() })
+    }
+    await reload()
+    if (options.cloud !== false) syncSoon()
+  }, [reload, syncSoon])
 
-  const updateVisitedOn = useCallback(async (placeId: string, visitedOn: string) => {
-    await changePlaceVisitedOn(placeId, visitedOn)
-    setPlaces(await listPlaces())
-    await runSync()
-  }, [runSync])
+  const removePlace = useCallback((target: Place) => (
+    editPlace(target, (place) => ({ ...place, status: 'removed' as const }))
+  ), [editPlace])
 
-  const createBook = useCallback(async (role: Role) => {
-    const session = await createCoupleBook(role)
-    setBook(session.book)
-    setMember(session.member)
-    return session
-  }, [])
+  const updateProfile = useCallback(async (profile: Profile) => {
+    const [current, me] = await Promise.all([loadBook(), loadMember()])
+    if (!current || !me) return
+    const stored = withProfile(parseProfiles(current.markerPack), me.role, profile)
+    const next = { ...current, markerPack: serializeProfiles(stored) }
+    await saveBook(next)
+    setBook(next)
+    syncSoon()
+  }, [syncSoon])
 
-  const joinBook = useCallback(async (code: string, role: Role) => {
-    const session = await joinCoupleBook(code, role)
-    setBook(session.book)
-    setMember(session.member)
-    setPlaces(await listPlaces())
-    return session
-  }, [])
-
-  const openShared = useCallback(async (role: Role) => {
-    const session = await openSharedCoupleBook(role)
-    setBook(session.book)
-    setMember(session.member)
-    setPlaces(await listPlaces())
-    return session
-  }, [])
-
-  const setCurrentBook = useCallback((nextBook: CoupleBook) => {
-    setBook(nextBook)
-  }, [])
+  const places = useMemo(() => livePlaces(allPlaces), [allPlaces])
+  const profiles: Profiles = useMemo(
+    () => resolveProfiles(book, { original: isOriginalBook(book), me: member?.role }),
+    [book, member?.role],
+  )
 
   return {
+    ready,
     book,
     member,
     places,
-    ready,
+    profiles,
+    partnerJoined,
     syncStatus,
-    addPlace,
-    attachPhotos,
-    updateVisitedOn,
-    makeVisited,
+    news,
+    sync,
     createBook,
-    joinBook,
+    enterInvite,
     openShared,
-    setCurrentBook,
+    addPlace,
+    editPlace,
+    restorePlace,
+    removePlace,
+    updateProfile,
   }
 }
+
+export type BookStore = ReturnType<typeof useBookStore>

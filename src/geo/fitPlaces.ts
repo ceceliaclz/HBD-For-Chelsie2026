@@ -22,8 +22,8 @@ export function placesBoundsPadding(): BoundsPadding {
     // Clear the top meta title / stats and bottom dock CTA.
     top: Math.max(120, 88 + topSafe),
     bottom: 168,
-    left: 48,
-    right: 48,
+    left: 56,
+    right: 56,
   }
 }
 
@@ -48,7 +48,7 @@ export function fitMapToPlaces(
     // Zoom in far enough that a city pin reads as a city, not just a lit country.
     map.setView(
       [points[0].lat, points[0].lng],
-      Math.max(map.getZoom(), 6.4),
+      Math.max(map.getZoom(), 5),
       { animate, duration: animate ? 0.65 : 0 },
     )
     return

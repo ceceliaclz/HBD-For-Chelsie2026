@@ -1,366 +1,511 @@
-import { useEffect, useRef, useState } from 'react'
-import L, { type Map as LeafletMap } from 'leaflet'
-import {
-  AddPlaceSheet,
-  type PlaceSelection,
-} from '../components/AddPlaceSheet'
-import { BottomCard, HomeTopStats } from '../components/BottomCard'
-import { IconCamera, IconSettings } from '../components/icons'
-import { MapView } from '../components/MapView'
-import { PlacePhotoSheet } from '../components/PlacePhotoSheet'
-import { WishSheet } from '../components/WishSheet'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Map as LeafletMap } from 'leaflet'
+import { IconCamera, IconFootprint, IconHeart, IconPlay, IconPlus, IconSettings, IconStop } from '../components/icons'
+import { MapView, type MapHandle } from '../components/MapView'
+import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
+import { PlaceSheet } from '../components/PlaceSheet'
 import { SettingsSheet } from '../components/SettingsSheet'
-import type { CoupleBook, MarkerPack, Member, Place, PlaceFilter } from '../domain/types'
+import { useFootprint } from '../components/useFootprint'
+import { WishListSheet } from '../components/WishListSheet'
+import { otherRole, visitorEmoji, visitorName } from '../domain/profiles'
+import { computeStats } from '../domain/stats'
+import type { Place, PlaceFilter, Visitor } from '../domain/types'
+import { isVisited, isWish } from '../domain/wishes'
 import { approxPlaceFromLngLat } from '../geo/reverseApprox'
-import {
-  captureMemoryCard,
-  formatCardDate,
-  saveMemoryCard,
-} from '../lib/captureMemoryCard'
-import { datedStops, drawDottedRoute, segmentPoints, toward } from '../lib/footprint'
+import { countryLabel, warmSearch } from '../geo/citySearch'
+import { captureMemoryCard, formatCardDate, saveMemoryCard } from '../lib/captureMemoryCard'
+import { localToday, prettyDate } from '../lib/dates'
+import { earliestPhotoDate } from '../lib/exifDate'
+import { inviteLink } from '../lib/invite'
 import { filesToPhotoUrls } from '../lib/photos'
-import { useBookStore } from '../state/bookStore'
+import type { BookStore, PlaceInput } from '../state/bookStore'
+import { placeKey } from '../storage/keys'
+import { Collapse } from '../ui/Collapse'
+import { RollingNumber } from '../ui/RollingNumber'
+import { useLast } from '../ui/Sheet'
+import { useToast } from '../ui/Toast'
 
-export interface HomePageProps {
-  places?: Place[]
-  filter?: PlaceFilter
-  markerPack?: MarkerPack
-  book?: CoupleBook
-  member?: Member
-  onBookChange?: (book: CoupleBook) => void
-}
+type OpenSheet =
+  | { kind: 'form'; mode: PlaceFormMode; initial: PlaceInput | null }
+  | { kind: 'place'; id: string }
+  | { kind: 'wishes' }
+  | { kind: 'settings' }
+  | null
 
-export function HomePage({
-  places: initialPlaces,
-  filter: initialFilter = 'all',
-  markerPack: initialMarkerPack = 'stars',
-  book,
-  member,
-  onBookChange,
-}: HomePageProps) {
-  const [filter, setFilter] = useState<PlaceFilter>(initialFilter)
-  const [addPlaceOpen, setAddPlaceOpen] = useState(false)
-  const [wishOpen, setWishOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [initialPlace, setInitialPlace] = useState<PlaceSelection | null>(null)
+export function HomePage({ store }: { store: BookStore }) {
+  const {
+    places, profiles, partnerJoined, syncStatus, news,
+    addPlace, editPlace, restorePlace, removePlace, updateProfile, sync,
+  } = store
+  const book = store.book!
+  const member = store.member!
+  const toast = useToast()
+  const [filter, setFilter] = useState<PlaceFilter>('all')
+  const [sheet, setSheet] = useState<OpenSheet>(null)
+  const [map, setMap] = useState<LeafletMap | null>(null)
   const [capturing, setCapturing] = useState(false)
-  const [captureMessage, setCaptureMessage] = useState('')
-  const [footprintOn, setFootprintOn] = useState(false)
-  const [playing, setPlaying] = useState(false)
-  const [perStop, setPerStop] = useState(5)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [memory, setMemory] = useState<{ name: string; text: string; photo?: string } | null>(null)
-  const [mapReady, setMapReady] = useState(false)
-  const mapRef = useRef<LeafletMap | null>(null)
-  const routeRef = useRef<L.LayerGroup | null>(null)
-  const playToken = useRef(0)
-  const { places, addPlace, attachPhotos, updateVisitedOn, makeVisited, syncStatus } = useBookStore(initialPlaces, {
-    syncLifecycle: true,
-  })
-  const selected = places.find((place) => place.id === selectedId) ?? null
-  const markerPack = book?.markerPack ?? initialMarkerPack
-  const syncStatusText = {
-    synced: '已同步',
-    offline: '离线 · 本地已保存',
-    failed: '这次没写上云端',
-  }[syncStatus]
+  const [inviting, setInviting] = useState(false)
+  const mapHandle = useRef<MapHandle>(null)
+  const footprint = useFootprint(map, places, filter)
 
-  async function handleCapture() {
-    const map = mapRef.current
+  useEffect(() => { warmSearch() }, [])
+
+  const stats = useMemo(() => computeStats(places), [places])
+  const visited = useMemo(() => places.filter(isVisited), [places])
+  const wishCount = places.length - visited.length
+  const me = profiles[member.role]
+  const partner = profiles[otherRole(member.role)]
+
+  // Filters only earn their place once there is more than one kind of footprint.
+  const visitorsPresent = useMemo(() => new Set(visited.map((place) => place.visitor)), [visited])
+  const showFilters = visitorsPresent.size > 1
+  useEffect(() => {
+    if (filter !== 'all' && !visitorsPresent.has(filter as Visitor)) setFilter('all')
+  }, [filter, visitorsPresent])
+
+  const formSheet = useLast(sheet?.kind === 'form' ? sheet : null)
+  const openPlaceId = sheet?.kind === 'place' ? sheet.id : null
+  const openPlace = useLast(places.find((place) => place.id === openPlaceId) ?? null)
+  useEffect(() => {
+    if (!openPlaceId || places.some((place) => place.id === openPlaceId)) return
+    // A sync can hand a place the cloud's id; follow it. If the place itself
+    // is gone (removed on the other phone), the sheet closes.
+    const same = openPlace ? places.find((place) => placeKey(place) === placeKey(openPlace)) : undefined
+    setSheet(same ? { kind: 'place', id: same.id } : null)
+  }, [openPlaceId, openPlace, places])
+
+  /* ---------------------------------------------------- news from the cloud */
+  const seenNews = useRef(0)
+  useEffect(() => {
+    if (!news || news.at === seenNews.current) return
+    seenNews.current = news.at
+    mapHandle.current?.pulse(news.places.map((place) => place.id))
+    const first = news.places[0]!
+    const verb = isWish(first) ? '想去' : '点亮了'
+    toast(news.places.length === 1
+      ? `${partner.name} ${verb} ${first.name}`
+      : `${partner.name} 新添了 ${news.places.length} 个地方`)
+  }, [news, partner.name, toast])
+
+  /* ------------------------------------------------------------- adding */
+  async function submitPlace(
+    hit: PlaceInput,
+    visitor: Visitor,
+    details: { mode: PlaceFormMode; visitedOn?: string; note?: string },
+  ) {
+    const key = placeKey({ placeType: hit.placeType, countryCode: hit.countryCode, name: hit.nameZh ?? hit.name })
+    const before = places.find((place) => placeKey(place) === key) ?? null
+    setSheet(null)
+    if (filter !== 'all' && details.mode === 'visited' && visitor !== filter) setFilter('all')
+    const saved = await addPlace(hit, visitor, {
+      wish: details.mode === 'wish',
+      visitedOn: details.visitedOn,
+      note: details.note,
+    })
+    requestAnimationFrame(() => mapHandle.current?.focusPlace(saved))
+    toast(details.mode === 'wish' ? `${saved.name} 放进心愿了` : `${saved.name} 亮起来了`, {
+      action: '撤销',
+      onAction: () => {
+        if (before) void restorePlace(before)
+        else void removePlace(saved)
+      },
+    })
+  }
+
+  /* ------------------------------------------------------------ editing */
+  function undoable(text: string, before: Place | null, cloud = true) {
+    toast(text, before ? {
+      action: '撤销',
+      onAction: () => { void restorePlace(before, { cloud }) },
+    } : {})
+  }
+
+  async function addPhotos(place: Place, files: File[]) {
+    const [urls, photoDay] = await Promise.all([
+      filesToPhotoUrls(files),
+      place.visitedOn ? Promise.resolve(null) : earliestPhotoDate(files, localToday()),
+    ])
+    if (!urls.length) {
+      toast('这些照片打不开，换几张试试', { tone: 'warn' })
+      return
+    }
+    const before = await editPlace(place, (current) => ({
+      ...current,
+      photos: [...(current.photos ?? []), ...urls],
+      // The photos know when you were there, so you do not have to type it.
+      ...(photoDay && !current.visitedOn ? { visitedOn: photoDay } : {}),
+    }), { cloud: Boolean(photoDay) })
+    undoable(
+      photoDay
+        ? `加了 ${urls.length} 张照片，日期按照片记成 ${prettyDate(photoDay)}`
+        : `加了 ${urls.length} 张照片`,
+      before,
+      Boolean(photoDay),
+    )
+  }
+
+  async function removePhoto(place: Place, index: number) {
+    const before = await editPlace(place, (current) => ({
+      ...current,
+      photos: (current.photos ?? []).filter((_, at) => at !== index),
+    }), { cloud: false })
+    undoable('移走了 1 张照片', before, false)
+  }
+
+  async function removeOpenPlace(place: Place) {
+    setSheet(null)
+    const before = await removePlace(place)
+    undoable(`已移除 ${place.name}`, before)
+  }
+
+  async function makeVisited(place: Place) {
+    const before = await editPlace(place, (current) => {
+      const next = { ...current }
+      delete next.status
+      return next
+    })
+    requestAnimationFrame(() => mapHandle.current?.focusPlace(place))
+    undoable(`${place.name} 亮起来了`, before)
+  }
+
+  /* -------------------------------------------------------------- invite */
+  /** The link only works once the cloud knows this map; make sure of that first. */
+  const ensureShareable = useCallback(async () => {
+    if (syncStatus === 'synced') return true
+    setInviting(true)
+    const status = await sync()
+    setInviting(false)
+    if (status !== 'synced') toast('先连上网络，才能把地图分享给 TA', { tone: 'warn' })
+    return status === 'synced'
+  }, [sync, syncStatus, toast])
+
+  const copyLink = useCallback(async (done: string) => {
+    const link = inviteLink(book.inviteCode)
+    try {
+      await navigator.clipboard.writeText(link)
+      toast(done)
+    } catch {
+      toast('没复制上，长按设置里的链接手动复制', { tone: 'warn' })
+      setSheet({ kind: 'settings' })
+    }
+  }, [book.inviteCode, toast])
+
+  const invite = useCallback(async () => {
+    if (inviting || !(await ensureShareable())) return
+    const link = inviteLink(book.inviteCode)
+    const data: ShareData = { title: '我们的地图', text: `${me.name} 邀请你一起点亮我们的地图`, url: link }
+    if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare(data))) {
+      try {
+        await navigator.share(data)
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
+    await copyLink('链接已复制，发给 TA 吧')
+  }, [book.inviteCode, copyLink, ensureShareable, inviting, me.name])
+
+  /* ------------------------------------------------------------- capture */
+  async function capture() {
     if (!map || capturing) return
     setCapturing(true)
-    setCaptureMessage('正在生成纪念卡…')
     try {
-      const blob = await captureMemoryCard({ map, places })
-      const filename = `我们的地图-${formatCardDate().replaceAll('.', '')}.png`
-      await saveMemoryCard(blob, filename)
-      setCaptureMessage('已保存纪念卡')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '截图失败'
-      setCaptureMessage(message)
+      const blob = await captureMemoryCard({
+        map,
+        places,
+        profiles,
+        title: partnerJoined ? `${me.name} 和 ${partner.name} 的地图` : '我们的地图',
+        // A keepsake is always on cream paper, whatever theme the phone is in.
+        colors: {
+          paper: '#fffaf4',
+          ink: '#3c2a24',
+          muted: '#8a6a5c',
+          accent: '#e25d4a',
+          ocean: '#efe4d6',
+          land: '#f7f1e8',
+          border: '#e4cfc0',
+          photoEdge: '#ffffff',
+        },
+      })
+      const result = await saveMemoryCard(blob, `我们的地图-${formatCardDate().replaceAll('.', '')}.png`)
+      if (result === 'saved') toast('纪念卡已保存')
+    } catch {
+      toast('没截成功，再试一次？', { tone: 'warn' })
     } finally {
       setCapturing(false)
-      window.setTimeout(() => setCaptureMessage(''), 2200)
     }
   }
 
-  function ensureRoute() {
-    const map = mapRef.current
-    if (!map) return null
-    if (!routeRef.current) routeRef.current = L.layerGroup().addTo(map)
-    return routeRef.current
-  }
-
+  /* ------------------------------------------------------------ sync pill */
+  const [pill, setPill] = useState<'hidden' | 'offline' | 'failed' | 'back'>('hidden')
+  const failures = useRef(0)
   useEffect(() => {
-    if (playing) return
-    const layer = ensureRoute()
-    if (!layer) return
-    drawDottedRoute(layer, footprintOn ? datedStops(places, filter) : [])
-  }, [places, filter, footprintOn, playing, mapReady])
-
-  function wait(ms: number) {
-    return new Promise((resolve) => { window.setTimeout(resolve, ms) })
-  }
-
-  async function animateSegment(from: L.LatLng, to: L.LatLng, token: number) {
-    const map = mapRef.current
-    const layer = routeRef.current
-    if (!map || !layer) return
-    const points = segmentPoints(from, to)
-    const dist = from.distanceTo(toward(from, to))
-    map.flyToBounds(L.latLngBounds(points), {
-      paddingTopLeft: [36, 64],
-      paddingBottomRight: [36, 180],
-      maxZoom: dist < 300000 ? 8 : 4,
-      duration: 0.8,
-    })
-    await wait(740)
-    if (token !== playToken.current) return
-    const casing = L.polyline([points[0]], { color: '#fffaf4', weight: 8, opacity: 0.9, interactive: false }).addTo(layer)
-    const line = L.polyline([points[0]], {
-      color: '#E07A62', weight: 7, opacity: 1, dashArray: '0 16', lineCap: 'round', interactive: false,
-    }).addTo(layer)
-    const started = performance.now()
-    const duration = dist < 300000 ? 1400 : 2800
-    await new Promise<void>((resolve) => {
-      function frame(now: number) {
-        if (token !== playToken.current) { resolve(); return }
-        let t = Math.min(1, (now - started) / duration)
-        t = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
-        const count = Math.max(1, Math.round(t * (points.length - 1)))
-        const slice = points.slice(0, count + 1)
-        casing.setLatLngs(slice)
-        line.setLatLngs(slice)
-        if (t < 1) requestAnimationFrame(frame)
-        else resolve()
-      }
-      requestAnimationFrame(frame)
-    })
-  }
-
-  async function presentStop(stop: typeof places[number], at: L.LatLng, token: number) {
-    const map = mapRef.current
-    if (!map) return
-    map.flyTo(at, 6.2, { duration: 0.7 })
-    await wait(720)
-    if (token !== playToken.current) return
-    const all = stop.photos ?? []
-    const shown = all.slice(0, perStop)
-    if (!shown.length) {
-      setMemory({ name: stop.name, text: '待添加' })
-      await wait(800)
-      setMemory(null)
+    if (syncStatus === 'idle') return
+    if (syncStatus === 'synced') {
+      failures.current = 0
+      setPill((current) => (current === 'hidden' ? 'hidden' : 'back'))
       return
     }
-    for (let index = 0; index < shown.length; index += 1) {
-      if (token !== playToken.current) return
-      const extra = all.length > shown.length ? ` · 共 ${all.length} 张` : ''
-      setMemory({
-        name: stop.name,
-        photo: shown[index],
-        text: `${stop.visitedOn ?? ''} · ${index + 1}/${shown.length}${extra}`,
-      })
-      await wait(1050)
-    }
-    setMemory(null)
-  }
+    failures.current += 1
+    // One hiccup is not worth a word; say so only if it lasts.
+    const timer = window.setTimeout(() => setPill(syncStatus), failures.current > 1 ? 0 : 3000)
+    return () => window.clearTimeout(timer)
+  }, [syncStatus])
+  useEffect(() => {
+    if (pill !== 'back') return
+    const timer = window.setTimeout(() => setPill('hidden'), 1600)
+    return () => window.clearTimeout(timer)
+  }, [pill])
+  const pillText = useLast(pill === 'hidden' ? null : pill)
 
-  async function playFootprint() {
-    if (playing) {
-      playToken.current += 1
-      setPlaying(false)
-      setMemory(null)
-      return
-    }
-    const stops = datedStops(places, filter)
-    const map = mapRef.current
-    const layer = ensureRoute()
-    if (!map || !layer || stops.length === 0) {
-      setCaptureMessage('写了日期的地点才会连成足迹')
-      window.setTimeout(() => setCaptureMessage(''), 2200)
-      return
-    }
-    const token = playToken.current + 1
-    playToken.current = token
-    setPlaying(true)
-    setFootprintOn(true)
-    layer.clearLayers()
-    let cursor = L.latLng(stops[0].lat, stops[0].lng)
-    for (let index = 0; index < stops.length; index += 1) {
-      if (token !== playToken.current) return
-      if (index > 0) {
-        const dest = toward(cursor, L.latLng(stops[index].lat, stops[index].lng))
-        await animateSegment(cursor, dest, token)
-        cursor = dest
-      }
-      if (token !== playToken.current) return
-      await presentStop(stops[index], cursor, token)
-    }
-    if (token !== playToken.current) return
-    setPlaying(false)
-    setMemory(null)
-    drawDottedRoute(layer, stops)
-  }
-
-  function openAddPlace(place: PlaceSelection | null = null) {
-    setWishOpen(false)
-    setInitialPlace(place)
-    setAddPlaceOpen(true)
-  }
+  const filters: Array<{ value: PlaceFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    ...(['together', member.role, otherRole(member.role)] as Visitor[])
+      .filter((visitor) => visitorsPresent.has(visitor))
+      .map((visitor) => ({
+        value: visitor as PlaceFilter,
+        label: `${visitorEmoji(profiles, visitor)} ${visitorName(profiles, visitor)}`,
+      })),
+  ]
+  const empty = places.length === 0
+  const countryName = openPlace && openPlace.placeType === 'city' ? countryLabel(openPlace.countryCode) : undefined
 
   return (
-    <main className="home-page">
+    <main className="home">
       <MapView
+        ref={mapHandle}
         places={places}
-        filter={wishOpen ? 'wish' : filter}
-        markerPack={markerPack}
+        filter={filter}
+        profiles={profiles}
+        onMapReady={setMap}
         onPlaceOpen={(place) => {
-          setWishOpen(false)
-          setSelectedId(place.id)
-        }}
-        onMapReady={(map) => {
-          mapRef.current = map
-          routeRef.current = map ? L.layerGroup().addTo(map) : null
-          setMapReady(Boolean(map))
+          if (footprint.playing) return
+          setSheet({ kind: 'place', id: place.id })
         }}
         onLongPress={(lngLat) => {
+          if (footprint.playing) return
           const approximate = approxPlaceFromLngLat(lngLat)
-          openAddPlace(
-            approximate.nearestCity
+          setSheet({
+            kind: 'form',
+            mode: 'visited',
+            initial: approximate.nearestCity
               ? { ...approximate.nearestCity, placeType: 'city' }
               : {
                   placeType: 'country',
-                  name: approximate.countryName,
+                  name: countryLabel(approximate.countryCode, approximate.countryName),
                   countryCode: approximate.countryCode,
                   countryName: approximate.countryName,
                   ...lngLat,
                 },
-          )
+          })
         }}
       />
 
-      <HomeTopStats places={places} />
-
-      <div className="home-top-actions">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="保存地图截图"
-          disabled={capturing}
-          onClick={() => void handleCapture()}
-        >
-          {capturing ? '…' : <IconCamera />}
-        </button>
-        {book && member && onBookChange && (
+      <header className="home__top">
+        <div className="home__meta">
+          <p className="eyebrow">OUR LITTLE WORLD</p>
+          <h1 className="home__title">
+            {partnerJoined ? `${me.name} 和 ${partner.name} 的地图` : '我们的地图'}
+          </h1>
+          <Collapse open={!empty}>
+            <div className="stats" aria-label="旅行统计">
+              <span className="stat"><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
+              <span className="stat"><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
+              <span className="stat"><strong><RollingNumber value={stats.togetherCount} /></strong> 处一起</span>
+            </div>
+          </Collapse>
+          <Collapse open={!partnerJoined}>
+            <button type="button" className="chip chip--invite" disabled={inviting} onClick={() => void invite()}>
+              <span aria-hidden="true">💌</span>
+              {inviting ? '正在准备链接…' : 'TA 还没来 · 邀请'}
+            </button>
+          </Collapse>
+        </div>
+        <div className="home__actions">
+          {visited.length > 0 && (
+            <button
+              type="button"
+              className="icon-btn pop-in"
+              aria-label="保存一张地图纪念卡"
+              title="保存纪念卡"
+              aria-busy={capturing}
+              disabled={capturing}
+              onClick={() => void capture()}
+            >
+              <span className={`swap-icon${capturing ? ' is-b' : ''}`}>
+                <IconCamera />
+                <span className="spinner" aria-hidden="true" />
+              </span>
+            </button>
+          )}
           <button
             type="button"
-            className="icon-button"
-            aria-label="打开地图设置"
-            onClick={() => setSettingsOpen(true)}
+            className="icon-btn"
+            aria-label="设置和邀请"
+            title="设置"
+            onClick={() => setSheet({ kind: 'settings' })}
           >
             <IconSettings />
           </button>
-        )}
-      </div>
-
-      {book && member && onBookChange && (
-        <SettingsSheet
-          open={settingsOpen}
-          book={book}
-          member={member}
-          onClose={() => setSettingsOpen(false)}
-          onBookChange={onBookChange}
-        />
-      )}
-
-      {captureMessage && (
-        <div className="capture-toast" role="status" aria-live="polite">
-          {captureMessage}
         </div>
-      )}
+      </header>
 
-      <div
-        className={`sync-status sync-status--${syncStatus}`}
-        role="status"
-        aria-live="polite"
-      >
-        {syncStatusText}
+      <div className="home__bottom">
+        <div className={`pill-slot${pill === 'hidden' ? '' : ' is-on'}`} role="status" aria-live="polite">
+          <span className={`pill pill--${pillText ?? 'offline'}`}>
+            {pillText === 'back' ? '已同步 ✓' : pillText === 'failed' ? '暂时没连上云端，稍后自动再试' : '离线中 · 先存在这台设备上'}
+          </span>
+        </div>
+
+        {footprint.memory && (
+          <section className="memory" aria-live="polite">
+            <div className="memory__frame">
+              {footprint.memory.photo
+                ? <img key={footprint.memory.key} src={footprint.memory.photo} alt="" />
+                : <span key={footprint.memory.key} className="memory__blank" aria-hidden="true">♡</span>}
+            </div>
+            <div className="memory__text">
+              <b>{footprint.memory.name}</b>
+              <span>{footprint.memory.caption}</span>
+            </div>
+          </section>
+        )}
+
+        <div className={`foot${footprint.available ? ' is-on' : ''}`} inert={!footprint.available}>
+          <button
+            type="button"
+            className={`chip chip--play${footprint.shown ? ' is-on' : ''}`}
+            tabIndex={footprint.shown ? 0 : -1}
+            aria-hidden={!footprint.shown}
+            onClick={() => {
+              if (footprint.playing) footprint.stop()
+              else void footprint.play()
+            }}
+          >
+            <span className={`swap-icon${footprint.playing ? ' is-b' : ''}`}>
+              <IconPlay size={16} />
+              <IconStop size={16} />
+            </span>
+            {footprint.playing ? '停下' : '回放'}
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={footprint.shown}
+            title="把写了日期的地方按时间连起来"
+            onClick={footprint.toggle}
+          >
+            <IconFootprint size={16} />
+            足迹
+          </button>
+        </div>
+
+        <section className="dock" aria-label="筛选与点亮">
+          <Collapse open={showFilters}>
+            <div className="chips" role="group" aria-label="看谁的足迹">
+              {filters.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className="chip"
+                  data-visitor={item.value}
+                  aria-pressed={filter === item.value}
+                  onClick={() => setFilter(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </Collapse>
+          <Collapse open={empty}>
+            <p className="dock__hint">
+              从一起去过的第一座城市开始
+              <small>长按地图上的任意位置也可以</small>
+            </p>
+          </Collapse>
+          <div className="dock__actions">
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => setSheet({ kind: 'form', mode: 'visited', initial: null })}
+            >
+              <IconPlus size={18} />
+              {empty ? '点亮第一个地方' : '点亮新地方'}
+            </button>
+            <button type="button" className="btn btn--soft" onClick={() => setSheet({ kind: 'wishes' })}>
+              <IconHeart size={18} />
+              心愿单
+              {wishCount > 0 && <span className="badge"><RollingNumber value={wishCount} /></span>}
+            </button>
+          </div>
+        </section>
       </div>
 
-      {memory && (
-        <section className="memory-card" aria-live="polite">
-          <div className="memory-card__frame">
-            {memory.photo
-              ? <img src={memory.photo} alt="" />
-              : <p>待添加</p>}
-          </div>
-          <b>{memory.name}</b>
-          <span>{memory.text}</span>
-        </section>
-      )}
-
-      {selected && (
-        <PlacePhotoSheet
-          place={selected}
-          onClose={() => setSelectedId(null)}
-          onAddPhotos={(files) => {
-            void filesToPhotoUrls(files).then((urls) => attachPhotos(selected.id, urls))
-          }}
-          onVisitedOnChange={(visitedOn) => {
-            void updateVisitedOn(selected.id, visitedOn)
-          }}
-          onMakeVisited={() => {
-            void makeVisited(selected.id)
-          }}
-        />
-      )}
-
-      <BottomCard
+      <PlaceFormSheet
+        open={sheet?.kind === 'form'}
+        mode={formSheet?.mode ?? 'visited'}
+        initialPlace={formSheet?.initial ?? null}
         places={places}
-        filter={filter}
-        onFilterChange={setFilter}
-        onAddPlace={() => openAddPlace(null)}
-        wishlistOpen={wishOpen}
-        onOpenWishlist={() => {
-          setAddPlaceOpen(false)
-          setWishOpen(true)
-        }}
-        footprintOn={footprintOn}
-        playing={playing}
-        perStop={perStop}
-        onToggleFootprint={() => {
-          if (playing) {
-            playToken.current += 1
-            setPlaying(false)
-            setMemory(null)
-          }
-          setFootprintOn((on) => !on)
-        }}
-        onPlay={() => { void playFootprint() }}
-        onPerStop={setPerStop}
-      />
-
-      <AddPlaceSheet
-        open={addPlaceOpen}
-        defaultVisitor="together"
-        initialPlace={initialPlace}
-        onClose={() => setAddPlaceOpen(false)}
-        onSubmit={async (hit, visitor, visitedOn) => {
-          await addPlace(hit, visitor, visitedOn)
+        profiles={profiles}
+        myRole={member.role}
+        onClose={() => setSheet(null)}
+        onSubmit={(hit, visitor, details) => { void submitPlace(hit, visitor, details) }}
+        onOpenExisting={(place) => {
+          setSheet({ kind: 'place', id: place.id })
+          mapHandle.current?.focusPlace(place)
         }}
       />
-      <WishSheet
-        open={wishOpen}
+      <PlaceSheet
+        open={sheet?.kind === 'place' && openPlace !== null}
+        place={openPlace}
+        countryName={countryName}
+        profiles={profiles}
+        myRole={member.role}
+        onClose={() => setSheet(null)}
+        onVisitor={(visitor) => { if (openPlace) void editPlace(openPlace, (p) => ({ ...p, visitor })) }}
+        onVisitedOn={(visitedOn) => {
+          if (!openPlace) return
+          void editPlace(openPlace, (p) => {
+            const next = { ...p }
+            if (visitedOn) next.visitedOn = visitedOn
+            else delete next.visitedOn
+            return next
+          })
+        }}
+        onNote={(note) => {
+          if (!openPlace) return
+          void editPlace(openPlace, (p) => {
+            const next = { ...p }
+            if (note) next.wishNote = note
+            else delete next.wishNote
+            return next
+          })
+        }}
+        onAddPhotos={(files) => { if (openPlace) void addPhotos(openPlace, files) }}
+        onRemovePhoto={(index) => { if (openPlace) void removePhoto(openPlace, index) }}
+        onMakeVisited={() => { if (openPlace) void makeVisited(openPlace) }}
+        onRemove={() => { if (openPlace) void removeOpenPlace(openPlace) }}
+      />
+      <WishListSheet
+        open={sheet?.kind === 'wishes'}
         places={places}
-        memberRole={member?.role}
-        onClose={() => setWishOpen(false)}
-        onAdd={async (hit, visitor, note) => {
-          await addPlace(hit, visitor, undefined, { note })
-        }}
-        onOpen={(place) => {
-          setWishOpen(false)
-          setSelectedId(place.id)
-        }}
+        profiles={profiles}
+        onClose={() => setSheet(null)}
+        onAdd={() => setSheet({ kind: 'form', mode: 'wish', initial: null })}
+        onOpen={(place) => setSheet({ kind: 'place', id: place.id })}
+      />
+      <SettingsSheet
+        open={sheet?.kind === 'settings'}
+        book={book}
+        member={member}
+        profiles={profiles}
+        partnerJoined={partnerJoined}
+        syncStatus={syncStatus}
+        inviting={inviting}
+        onClose={() => setSheet(null)}
+        onProfile={(profile) => { void updateProfile(profile) }}
+        onInvite={() => { void invite() }}
+        onCopyLink={() => { void ensureShareable().then((ready) => { if (ready) void copyLink('链接已复制') }) }}
       />
     </main>
   )

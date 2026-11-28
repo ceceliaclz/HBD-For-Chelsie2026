@@ -1,8 +1,8 @@
 import type { Place } from './types'
-import { isWish } from './wishes'
+import { isVisited } from './wishes'
 
 export function computeStats(places: Place[]) {
-  const visited = places.filter((place) => !isWish(place))
+  const visited = places.filter(isVisited)
   const countries = new Set(visited.map((place) => place.countryCode))
   return {
     countryCount: countries.size,

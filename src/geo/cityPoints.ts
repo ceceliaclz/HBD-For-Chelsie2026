@@ -5,7 +5,7 @@ const EARTH_RADIUS_KM = 6371.0088
 
 function matchesPlaceFilter(place: Place, filter: PlaceFilter): boolean {
   if (filter === 'wish') return isWish(place)
-  if (isWish(place)) return false
+  if (isWish(place) || place.status === 'removed') return false
   return filter === 'all' || place.visitor === filter
 }
 
@@ -18,10 +18,12 @@ export function cityPlacesForFilter(
   )
 }
 
+/** Pins on the map. With no filter, wishes show too (as lighter pins). */
 export function placesForPins(
   places: Place[],
   filter: PlaceFilter,
 ): Place[] {
+  if (filter === 'all') return places.filter((place) => place.status !== 'removed')
   return places.filter((place) => matchesPlaceFilter(place, filter))
 }
 

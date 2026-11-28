@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import L, { type Map as LeafletMap } from 'leaflet'
+import type { Place, PlaceFilter } from '../domain/types'
+import { prettyDate } from '../lib/dates'
+import { ROUTE_CASING, ROUTE_DOTS, datedStops, drawDottedRoute, segmentPoints, toward } from '../lib/footprint'
+import { prefersReducedMotion } from '../ui/motion'
+
+export interface FootprintMemory {
+  key: string
+  name: string
+  caption: string
+  photo?: string
+}
+
+/** How many photos each stop shows during playback. The system decides. */
+const PHOTOS_PER_STOP = 3
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => { window.setTimeout(resolve, ms) })
+}
+
+/**
+ * The dotted route through every dated place, and its playback. Playback can
+ * be stopped at any moment — by the button, or just by touching the map.
+ */
+export function useFootprint(map: LeafletMap | null, places: Place[], filter: PlaceFilter) {
+  const [shown, setShown] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [memory, setMemory] = useState<FootprintMemory | null>(null)
+  const layerRef = useRef<L.LayerGroup | null>(null)
+  const token = useRef(0)
+  const stops = datedStops(places, filter)
+  const available = stops.length >= 2
+  const stopsRef = useRef(stops)
+  stopsRef.current = stops
+
+  useEffect(() => {
+    if (!map) {
+      layerRef.current = null
+      return
+    }
+    const layer = L.layerGroup().addTo(map)
+    layerRef.current = layer
+    return () => {
+      layer.remove()
+      layerRef.current = null
+    }
+  }, [map])
+
+  const stop = useCallback(() => {
+    token.current += 1
+    setPlaying(false)
+    setMemory(null)
+    map?.stop()
+  }, [map])
+
+  // Touching the map takes the wheel back.
+  useEffect(() => {
+    if (!map || !playing) return
+    const container = map.getContainer()
+    const interrupt = () => stop()
+    container.addEventListener('pointerdown', interrupt)
+    container.addEventListener('wheel', interrupt, { passive: true })
+    return () => {
+      container.removeEventListener('pointerdown', interrupt)
+      container.removeEventListener('wheel', interrupt)
+    }
+  }, [map, playing, stop])
+
+  const stopsKey = stops.map((place) => `${place.id}:${place.visitedOn}`).join('|')
+  useEffect(() => {
+    const layer = layerRef.current
+    if (!layer || playing) return
+    drawDottedRoute(layer, shown && available ? stopsRef.current : [])
+  }, [map, shown, available, playing, stopsKey])
+
+  useEffect(() => {
+    if (!available && shown) setShown(false)
+  }, [available, shown])
+
+  const play = useCallback(async () => {
+    const layer = layerRef.current
+    const list = stopsRef.current
+    if (!map || !layer || list.length < 2) return
+    const mine = token.current + 1
+    token.current = mine
+    const alive = () => token.current === mine
+    const reduced = prefersReducedMotion()
+    setShown(true)
+    setPlaying(true)
+    layer.clearLayers()
+
+    async function present(place: Place, at: L.LatLng) {
+      if (reduced) map!.setView(at, 6.2, { animate: false })
+      else {
+        map!.flyTo(at, 6.2, { duration: 0.7 })
+        await wait(720)
+      }
+      if (!alive()) return
+      const all = place.photos ?? []
+      const photos = all.slice(0, PHOTOS_PER_STOP)
+      const date = prettyDate(place.visitedOn)
+      if (!photos.length) {
+        setMemory({ key: place.id, name: place.name, caption: date })
+        await wait(1000)
+        return
+      }
+      for (let index = 0; index < photos.length; index += 1) {
+        if (!alive()) return
+        const more = all.length > photos.length ? ` · 共 ${all.length} 张` : ''
+        setMemory({
+          key: `${place.id}:${index}`,
+          name: place.name,
+          photo: photos[index],
+          caption: photos.length > 1 ? `${date} · ${index + 1}/${photos.length}${more}` : date,
+        })
+        await wait(1200)
+      }
+    }
+
+    async function travel(from: L.LatLng, to: L.LatLng) {
+      const points = segmentPoints(from, to)
+      const near = from.distanceTo(toward(from, to)) < 300000
+      const casing = L.polyline([points[0]!], ROUTE_CASING).addTo(layer!)
+      const line = L.polyline([points[0]!], ROUTE_DOTS).addTo(layer!)
+      if (reduced) {
+        casing.setLatLngs(points)
+        line.setLatLngs(points)
+        return
+      }
+      map!.flyToBounds(L.latLngBounds(points), {
+        paddingTopLeft: [36, 96],
+        paddingBottomRight: [36, 200],
+        maxZoom: near ? 8 : 4,
+        duration: 0.8,
+      })
+      await wait(760)
+      if (!alive()) return
+      const started = performance.now()
+      const duration = near ? 1200 : 2200
+      await new Promise<void>((resolve) => {
+        function frame(now: number) {
+          if (!alive()) { resolve(); return }
+          let t = Math.min(1, (now - started) / duration)
+          t = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
+          const count = Math.max(1, Math.round(t * (points.length - 1)))
+          const slice = points.slice(0, count + 1)
+          casing.setLatLngs(slice)
+          line.setLatLngs(slice)
+          if (t < 1) requestAnimationFrame(frame)
+          else resolve()
+        }
+        requestAnimationFrame(frame)
+      })
+    }
+
+    let cursor = L.latLng(list[0]!.lat, list[0]!.lng)
+    for (let index = 0; index < list.length; index += 1) {
+      if (!alive()) return
+      if (index > 0) {
+        setMemory(null)
+        const destination = toward(cursor, L.latLng(list[index]!.lat, list[index]!.lng))
+        await travel(cursor, destination)
+        cursor = destination
+      }
+      if (!alive()) return
+      await present(list[index]!, cursor)
+    }
+    if (!alive()) return
+    setPlaying(false)
+    setMemory(null)
+    drawDottedRoute(layer, list)
+  }, [map])
+
+  const toggle = useCallback(() => {
+    if (playing) stop()
+    setShown((on) => !on)
+  }, [playing, stop])
+
+  return { available, shown, playing, memory, toggle, play, stop }
+}

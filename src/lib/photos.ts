@@ -1,14 +1,24 @@
+/** Shrinks picked photos to something a phone can keep hundreds of. Unreadable files are skipped. */
 export async function filesToPhotoUrls(files: File[]): Promise<string[]> {
-  const images = files.filter((file) => file.type.startsWith('image/'))
   const urls: string[] = []
-  for (const file of images) {
-    urls.push(await fileToPhotoUrl(file))
+  for (const file of files) {
+    if (file.type && !file.type.startsWith('image/')) continue
+    try {
+      urls.push(await fileToPhotoUrl(file))
+    } catch {
+      // Not an image this browser can open; leave it out.
+    }
   }
   return urls
 }
 
 async function fileToPhotoUrl(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file)
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    bitmap = await createImageBitmap(file)
+  }
   const maxEdge = 960
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')

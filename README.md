@@ -1,69 +1,64 @@
 # 我们的地图
 
-一张给两个人共同点亮旅行足迹的暗夜地图。支持中英城市搜索、地图长按添加、兔子/啾啾/一起三种足迹、标记套装、离线本地保存与 Supabase 云同步，并可作为 PWA 安装到手机桌面。
+两个人的旅行地图：一起点亮去过的地方，存下想去的地方。手账纸风，手机优先，深浅色都有。
 
-## 本地启动
+线上地址：<https://ceceliaclz.github.io/HBD-For-Chelsie2026/>
 
-环境要求：Node.js 24、npm。
+## 它怎么用
+
+- 打开网址 → 挑一只小动物代表自己 → 就有了一张自己的地图。
+- 右上角「邀请 TA」把链接发给另一半；对方打开链接、挑一只小动物，就进了同一张地图。
+- 点亮地方：搜城市或国家（中文、英文都行），或者长按地图。去过和想去是同一个表单的两种模式。
+- 点开一个地方：改谁去过、哪天去的，加照片（没写日期时会按照片的拍摄日期自动填上），或者从地图上移除。每一步都可以撤销。
+- 写了日期的地方可以连成「足迹」并回放；相机按钮生成一张纪念卡。
+- 换手机时，打开地图链接、认领回自己即可。
+
+地点和日期会同步给对方；**照片只存在各自的设备上**（不上传）。
+
+## 第一对用户的链接（必须一直可用）
+
+`?as=rabbit` 和 `?as=dog` 是兔子和啾啾的旧链接，永远打开他们的共享地图（邀请码 `X5MPHP`）。
+相关常量在 `src/sync/syncEngine.ts`，本机数据在 IndexedDB `couple-travel`（`src/storage/localDb.ts`）——这些都不要改。
+
+## 本地开发
+
+环境：Node.js 22+。
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.example .env.local   # 可选：填上 Supabase 的 URL 和 anon key
 npm run dev
 ```
 
-打开终端给出的本地地址。仅需体验单机功能时可以不配置 Supabase；地点会保存在浏览器 IndexedDB 中，但邀请、加入和跨设备同步不可用。
+不配 Supabase 也能用，只是地图只存在本机，不能邀请和同步。
 
-开发环境可在首页地址后添加 `#debug` 预览示例足迹，例如 `http://localhost:5173/#debug`。该入口不会进入生产构建。
-
-## 配置 Supabase
-
-1. 新建 Supabase 项目，在 SQL Editor 中完整执行 [`src/sync/schema.sql`](src/sync/schema.sql)。
-2. 在 Project Settings → API 中找到 Project URL 与 anon/public key。
-3. 新建 `.env.local`：
-
-```dotenv
-VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY
-```
-
-4. 重启 `npm run dev`。
-
-Vite 会把 `VITE_*` 变量写入前端产物，切勿在这里放 service role key。当前 v1 没有正式账号体系，邀请码是共享入口；`schema.sql` 因此允许 anon 访问三张业务表。请勿用于存储敏感个人信息，公开上线前应评估更严格的鉴权和邀请码过期机制。
-
-## 双人邀请流程
-
-1. 第一位用户选择兔子或啾啾，创建地图。
-2. 在右上角设置中复制 6 位邀请码或邀请链接，发给另一半。
-3. 对方打开链接（或进入“加入对方”手动输入邀请码），选择尚未占用的角色。
-4. 加入后双方进入同一本地图；新增地点会先保存在本机，联网时同步。
-
-同一角色不能被重复选择，每张地图最多两位成员。邀请与首次加入需要联网；离线时仍可查看、筛选和添加已有地图的足迹。
-
-## 安装 PWA
-
-- iPhone / iPad（Safari）：打开站点，点“分享” → “添加到主屏幕”。
-- Android（Chrome）：打开站点，点右上角菜单 → “安装应用”或“添加到主屏幕”。
-
-PWA 安装要求使用 HTTPS（`localhost` 开发环境除外）。若浏览器没有显示安装入口，先确认生产构建中的 manifest、service worker 和图标均可访问。
-
-## 构建与部署
+## 测试
 
 ```bash
-npm test
-npm run build
-npm run preview
+npm test                    # 单元测试（同步逻辑跑在本地假云端上）
+node scripts/qa-local.mjs   # 开几台"手机"把整个产品用一遍（本地假云端，不碰真实数据）
+node scripts/qa-agent.mjs   # 上线后看一眼真实网站（只读）
 ```
 
-已知问题：Node.js 24 下启用 PWA 的生产构建偶尔会卡住；遇到时请终止后重试构建。
+两个 QA 脚本用本机的 Chrome；也可以用 `CHROME_PATH=/path/to/chrome` 指定。
 
-可将 `dist/` 部署到任意 HTTPS 静态托管平台。部署前检查：
+## 上线（GitHub Pages）
 
-- [ ] 在生产环境配置 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`
-- [ ] 执行 `src/sync/schema.sql`，确认三张表与策略创建成功
-- [ ] 配置 SPA fallback，将 `/join/*` 回退到 `index.html`
-- [ ] `npm test` 与 `npm run build` 通过
-- [ ] 用真实手机验证 PWA 安装、离线启动和恢复联网同步
-- [ ] 用两个独立浏览器/设备走通创建、邀请、角色占用和双方加点
-- [ ] 检查生产域名生成的邀请链接可以直接打开
+```bash
+DISABLE_PWA=1 npm run build
+```
 
+把 `dist/` 的内容放到 `gh-pages` 分支的根目录并推送。`dist/404.html` 会把旧式的 `/join/邀请码` 链接接到 `?join=邀请码`。
+
+## 云端（Supabase）
+
+表结构见 `src/sync/schema.sql`。几点说明：
+
+- 邀请码就是进入地图的钥匙，三张表对 anon 开放。请不要用它存敏感信息。
+- `couple_books.marker_pack` 这一列现在存两个人的昵称和头像（JSON）；旧值 `stars` 等表示"还没设置"。
+- `places.status` 取 `visited` / `wish` / `removed`。`removed` 是"墓碑"：一个人移除了地点，另一台手机同步时也会跟着移除。如果云端拒绝这个值，客户端会自动改为直接删除那一行。
+
+## 界面与动效约定
+
+所有样式在 `src/styles/global.css`，文件开头写明了配色变量和唯一的一套动效时长/曲线；新东西请沿用，不要另起一套。
+底部面板统一用 `src/ui/Sheet.tsx`，出现/消失的块用 `Collapse`，提示用 `useToast()`，会变的数字用 `RollingNumber`。

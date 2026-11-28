@@ -1,148 +1,171 @@
-import { useEffect, useState } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { JoinView } from './components/JoinView'
 import { Onboarding } from './components/Onboarding'
+import { clearJoinFromUrl, readEntryIntent } from './lib/invite'
 import { HomePage } from './pages/HomePage'
-import { JoinPage } from './pages/JoinPage'
-import type { Place, Role } from './domain/types'
-import { canShowSharedMap } from './sharedGate'
 import { useBookStore } from './state/bookStore'
-import { SHARED_BOOK_ID, SHARED_INVITE_CODE } from './sync/syncEngine'
+import {
+  ORIGINAL_COUPLE_BOOK_ID,
+  SHARED_INVITE_CODE,
+  isOriginalBook,
+} from './sync/syncEngine'
+import { ToastProvider } from './ui/Toast'
 
-function requestedRole(): Role | null {
-  const role = new URLSearchParams(window.location.search).get('as')
-  return role === 'rabbit' || role === 'dog' ? role : null
+/** Keeps sheets above the on-screen keyboard. */
+function useKeyboardInset() {
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    let frame = 0
+    const update = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+        document.documentElement.style.setProperty('--keyboard', `${Math.round(inset)}px`)
+        document.documentElement.style.setProperty('--viewport-h', `${Math.round(viewport.height)}px`)
+      })
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      cancelAnimationFrame(frame)
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [])
 }
 
-const DEBUG_PLACES: Place[] = [
-  {
-    id: 'debug-tokyo',
-    bookId: 'debug',
-    placeType: 'city',
-    name: '东京',
-    countryCode: 'JP',
-    lat: 35.6762,
-    lng: 139.6503,
-    visitor: 'together',
-    updatedAt: '2026-08-09T00:00:00.000Z',
-  },
-  {
-    id: 'debug-paris',
-    bookId: 'debug',
-    placeType: 'city',
-    name: '巴黎',
-    countryCode: 'FR',
-    lat: 48.8566,
-    lng: 2.3522,
-    visitor: 'rabbit',
-    updatedAt: '2026-08-09T00:00:00.000Z',
-  },
-  {
-    id: 'debug-bali',
-    bookId: 'debug',
-    placeType: 'city',
-    name: '巴厘岛',
-    countryCode: 'ID',
-    lat: -8.4095,
-    lng: 115.1889,
-    visitor: 'dog',
-    updatedAt: '2026-08-09T00:00:00.000Z',
-  },
-]
-
-function RootPage() {
-  const debugPlaces = import.meta.env.DEV && window.location.hash === '#debug'
-    ? DEBUG_PLACES
-    : undefined
-  const {
-    book,
-    member,
-    places,
-    ready,
-    createBook,
-    openShared,
-    setCurrentBook,
-  } = useBookStore()
-  const [enterError, setEnterError] = useState('')
-  const autoRole = requestedRole()
-  const wrongBook = book !== null && (
-    book.inviteCode !== SHARED_INVITE_CODE || book.id !== SHARED_BOOK_ID
+/** Says nothing for a moment: most opens are instant and need no "loading". */
+function Loading({ text }: { text: string }) {
+  return (
+    <main className="page page--center" aria-busy="true">
+      <p className="loading-line loading-line--late">{text}</p>
+    </main>
   )
-  const roleMismatch = autoRole !== null && member !== null && member.role !== autoRole
-  const needShared = (autoRole !== null && book === null) || wrongBook || roleMismatch
-  const sharedRole: Role = autoRole ?? member?.role ?? 'rabbit'
-  const showingShared = book !== null && member !== null && canShowSharedMap(ready, book.inviteCode)
+}
+
+function Root() {
+  const store = useBookStore()
+  const { ready, book, member, openShared } = store
+  const [intent] = useState(() => readEntryIntent(window.location))
+  const [joinCode, setJoinCode] = useState(intent.joinCode)
+  const [legacyError, setLegacyError] = useState(false)
+  const [legacyTry, setLegacyTry] = useState(0)
+  useKeyboardInset()
+
+  // The first couple's links (?as=rabbit / ?as=dog) and the map that came
+  // before their shared one must always land in their shared map.
+  const legacyRole = intent.legacyRole
+    ?? (book?.id === ORIGINAL_COUPLE_BOOK_ID ? member?.role ?? 'rabbit' : null)
+  const [legacyDeclined, setLegacyDeclined] = useState(false)
+  const wantsLegacy = ready && legacyRole !== null && !joinCode && !legacyDeclined && (
+    book === null || member === null || book.id === ORIGINAL_COUPLE_BOOK_ID
+    || !isOriginalBook(book) || member.role !== legacyRole
+  )
+  // This phone already holds a different map with places on it. Entering the
+  // shared map would bring those along, so ask first instead of just doing it.
+  const legacyNeedsAsking = wantsLegacy && book !== null && member !== null
+    && !isOriginalBook(book) && book.id !== ORIGINAL_COUPLE_BOOK_ID
+    && (store.places.length > 0 || store.partnerJoined)
+  const needLegacy = wantsLegacy && !legacyNeedsAsking
 
   useEffect(() => {
-    if (!ready || !needShared || enterError) return
+    if (!needLegacy || legacyRole === null || legacyError) return
     let cancelled = false
-    const timer = window.setTimeout(() => {
-      if (!cancelled) setEnterError('云端太慢了，过一会儿再打开这个链接')
-    }, 8000)
-    void openShared(sharedRole)
-      .then(() => {
-        if (!cancelled) setEnterError('')
+    const slow = window.setTimeout(() => {
+      if (!cancelled) setLegacyError(true)
+    }, 12000)
+    void openShared(legacyRole)
+      .catch(() => {
+        if (!cancelled) setLegacyError(true)
       })
-      .catch((error: unknown) => {
-        if (cancelled) return
-        setEnterError(error instanceof Error ? error.message : '没能打开你们的地图')
-      })
-      .finally(() => window.clearTimeout(timer))
+      .finally(() => window.clearTimeout(slow))
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
+      window.clearTimeout(slow)
     }
-  }, [enterError, needShared, openShared, ready, sharedRole])
+  }, [needLegacy, legacyRole, legacyError, legacyTry, openShared])
 
-  if (debugPlaces) return <HomePage places={debugPlaces} />
-  if (book && member && showingShared) {
-    return (
-      <HomePage
-        places={places}
-        book={book}
-        member={member}
-        markerPack={book.markerPack}
-        onBookChange={setCurrentBook}
-      />
-    )
-  }
-  if (!ready || (needShared && !enterError)) {
-    return (
-      <main className="app-loading" aria-label="正在打开你们的地图">
-        <p>正在打开你们的地图</p>
-      </main>
-    )
-  }
-  if (needShared && enterError) {
-    return (
-      <main className="app-loading" aria-label="没能打开你们的地图">
-        <p>没能打开你们一起的地图。</p>
-        <p>{enterError}</p>
-        <button type="button" onClick={() => setEnterError('')}>再试一次</button>
-      </main>
-    )
-  }
-  if (!book || !member) return <Onboarding onCreate={createBook} />
+  useEffect(() => {
+    if (legacyNeedsAsking) setJoinCode(SHARED_INVITE_CODE)
+  }, [legacyNeedsAsking])
 
-  return (
-    <HomePage
-      places={places}
-      book={book}
-      member={member}
-      markerPack={book.markerPack}
-      onBookChange={setCurrentBook}
-    />
-  )
+  const leaveJoin = useCallback(() => {
+    clearJoinFromUrl()
+    setJoinCode(null)
+    // Whatever was chosen on the join screen stands; the old link stops insisting.
+    setLegacyDeclined(true)
+  }, [])
+
+  // Already in the invited map on this phone: the link has nothing left to do.
+  const alreadyThere = joinCode !== null && book?.inviteCode === joinCode && member !== null
+  useEffect(() => {
+    if (alreadyThere) leaveJoin()
+  }, [alreadyThere, leaveJoin])
+
+  let screen: { key: string; node: React.ReactNode }
+  if (!ready) {
+    screen = { key: 'loading', node: <Loading text="正在铺开地图…" /> }
+  } else if (needLegacy && !(book && member)) {
+    // No map on this phone yet: wait for the shared one. (A phone that already
+    // has a map shows it at once and moves over quietly in the background.)
+    screen = legacyError
+      ? {
+          key: 'legacy-error',
+          node: (
+            <main className="page page--center">
+              <section className="page__panel page__panel--narrow">
+                <p className="page__art" aria-hidden="true">💤</p>
+                <h1 className="page__title page__title--small">地图暂时打不开</h1>
+                <p className="page__intro">网络好像在打盹。</p>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--block"
+                  onClick={() => {
+                    setLegacyError(false)
+                    setLegacyTry((count) => count + 1)
+                  }}
+                >
+                  再试一次
+                </button>
+              </section>
+            </main>
+          ),
+        }
+      : { key: 'loading', node: <Loading text="正在打开你们的地图…" /> }
+  } else if (joinCode && !alreadyThere) {
+    screen = {
+      key: `join-${joinCode}`,
+      node: (
+        <JoinView
+          code={joinCode}
+          localPlaceCount={store.places.length}
+          hasOwnMap={book !== null && member !== null}
+          onCancel={leaveJoin}
+          onEnter={async (view, role, profile) => {
+            await store.enterInvite(view, role, profile)
+            leaveJoin()
+          }}
+        />
+      ),
+    }
+  } else if (book && member) {
+    screen = { key: `home-${book.id}`, node: <HomePage store={store} /> }
+  } else {
+    screen = {
+      key: 'onboarding',
+      node: <Onboarding onCreate={store.createBook} onJoinCode={setJoinCode} />,
+    }
+  }
+
+  return <div key={screen.key} className="screen">{screen.node}</div>
 }
 
-function App() {
+export default function App() {
   return (
-    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-      <Routes>
-        <Route path="/" element={<RootPage />} />
-        <Route path="/join/:code?" element={<JoinPage />} />
-      </Routes>
-    </BrowserRouter>
+    <ToastProvider>
+      <Root />
+    </ToastProvider>
   )
 }
-
-export default App

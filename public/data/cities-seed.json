@@ -952,7 +952,8 @@
     "countryCode": "AT",
     "countryName": "Austria",
     "lat": 47.7994,
-    "lng": 13.044
+    "lng": 13.044,
+    "nameZh": "萨尔茨堡"
   },
   {
     "name": "Vienna",
@@ -967,14 +968,16 @@
     "countryCode": "AU",
     "countryName": "Australia",
     "lat": -34.9287,
-    "lng": 138.5986
+    "lng": 138.5986,
+    "nameZh": "阿德莱德"
   },
   {
     "name": "Canberra",
     "countryCode": "AU",
     "countryName": "Australia",
     "lat": -35.2835,
-    "lng": 149.1281
+    "lng": 149.1281,
+    "nameZh": "堪培拉"
   },
   {
     "name": "City of Sydney",
@@ -1002,7 +1005,8 @@
     "countryCode": "AU",
     "countryName": "Australia",
     "lat": -28.0003,
-    "lng": 153.4309
+    "lng": 153.4309,
+    "nameZh": "黄金海岸"
   },
   {
     "name": "Hobart",
@@ -2092,7 +2096,8 @@
     "countryCode": "BG",
     "countryName": "Bulgaria",
     "lat": 42.6975,
-    "lng": 23.3241
+    "lng": 23.3241,
+    "nameZh": "索非亚"
   },
   {
     "name": "Stara Zagora",
@@ -3710,7 +3715,8 @@
     "countryCode": "CA",
     "countryName": "Canada",
     "lat": 51.0501,
-    "lng": -114.0853
+    "lng": -114.0853,
+    "nameZh": "卡尔加里"
   },
   {
     "name": "Capitale-Nationale",
@@ -3857,7 +3863,8 @@
     "countryCode": "CA",
     "countryName": "Canada",
     "lat": 45.4112,
-    "lng": -75.6981
+    "lng": -75.6981,
+    "nameZh": "渥太华"
   },
   {
     "name": "Outaouais",
@@ -4388,7 +4395,8 @@
     "countryCode": "CH",
     "countryName": "Switzerland",
     "lat": 46.9481,
-    "lng": 7.4474
+    "lng": 7.4474,
+    "nameZh": "伯尔尼"
   },
   {
     "name": "Bezirk Schaffhausen",
@@ -4430,7 +4438,11 @@
     "countryCode": "CH",
     "countryName": "Switzerland",
     "lat": 47.0505,
-    "lng": 8.3064
+    "lng": 8.3064,
+    "nameZh": "卢塞恩",
+    "aliases": [
+      "Lucerne"
+    ]
   },
   {
     "name": "Neuchâtel",
@@ -12758,7 +12770,8 @@
     "countryCode": "DE",
     "countryName": "Germany",
     "lat": 53.5753,
-    "lng": 10.0153
+    "lng": 10.0153,
+    "nameZh": "汉堡"
   },
   {
     "name": "Hamburg-Mitte",
@@ -12814,7 +12827,11 @@
     "countryCode": "DE",
     "countryName": "Germany",
     "lat": 50.9333,
-    "lng": 6.95
+    "lng": 6.95,
+    "nameZh": "科隆",
+    "aliases": [
+      "Cologne"
+    ]
   },
   {
     "name": "Leipzig",
@@ -14160,7 +14177,8 @@
     "countryCode": "ES",
     "countryName": "Spain",
     "lat": 37.1882,
-    "lng": -3.6067
+    "lng": -3.6067,
+    "nameZh": "格拉纳达"
   },
   {
     "name": "Jerez de la Frontera",
@@ -14272,7 +14290,8 @@
     "countryCode": "ES",
     "countryName": "Spain",
     "lat": 39.4697,
-    "lng": -0.3774
+    "lng": -0.3774,
+    "nameZh": "瓦伦西亚"
   },
   {
     "name": "Valladolid",
@@ -14665,7 +14684,8 @@
     "countryCode": "FJ",
     "countryName": "Fiji Islands",
     "lat": -18.1416,
-    "lng": 178.4415
+    "lng": 178.4415,
+    "nameZh": "苏瓦"
   },
   {
     "name": "Fiji (Nadi)",
@@ -14733,7 +14753,8 @@
     "countryCode": "FR",
     "countryName": "France",
     "lat": 44.8404,
-    "lng": -0.5805
+    "lng": -0.5805,
+    "nameZh": "波尔多"
   },
   {
     "name": "Calvados",
@@ -14880,7 +14901,8 @@
     "countryCode": "FR",
     "countryName": "France",
     "lat": 43.297,
-    "lng": 5.3811
+    "lng": 5.3811,
+    "nameZh": "马赛"
   },
   {
     "name": "Meurthe-et-Moselle",
@@ -14999,7 +15021,8 @@
     "countryCode": "FR",
     "countryName": "France",
     "lat": 48.5839,
-    "lng": 7.7455
+    "lng": 7.7455,
+    "nameZh": "斯特拉斯堡"
   },
   {
     "name": "Tarn",
@@ -15233,7 +15256,11 @@
     "countryCode": "GB",
     "countryName": "United Kingdom",
     "lat": 52.3333,
-    "lng": 0.0833
+    "lng": 0.0833,
+    "nameZh": "剑桥",
+    "aliases": [
+      "Cambridge"
+    ]
   },
   {
     "name": "Cardiff",
@@ -15345,7 +15372,8 @@
     "countryCode": "GB",
     "countryName": "United Kingdom",
     "lat": 55.8651,
-    "lng": -4.2576
+    "lng": -4.2576,
+    "nameZh": "格拉斯哥"
   },
   {
     "name": "Gloucestershire",
@@ -15422,7 +15450,8 @@
     "countryCode": "GB",
     "countryName": "United Kingdom",
     "lat": 53.4106,
-    "lng": -2.9779
+    "lng": -2.9779,
+    "nameZh": "利物浦"
   },
   {
     "name": "Luton",
@@ -15691,7 +15720,8 @@
     "countryCode": "GE",
     "countryName": "Georgia",
     "lat": 41.6941,
-    "lng": 44.8337
+    "lng": 44.8337,
+    "nameZh": "第比利斯"
   },
   {
     "name": "Telavi",
@@ -16084,7 +16114,8 @@
     "countryCode": "GR",
     "countryName": "Greece",
     "lat": 40.6436,
-    "lng": 22.9309
+    "lng": 22.9309,
+    "nameZh": "塞萨洛尼基"
   },
   {
     "name": "Trípoli",
@@ -16594,7 +16625,8 @@
     "countryCode": "HR",
     "countryName": "Croatia",
     "lat": 45.8144,
-    "lng": 15.978
+    "lng": 15.978,
+    "nameZh": "萨格勒布"
   },
   {
     "name": "Šibenik",
@@ -17379,7 +17411,8 @@
     "countryCode": "ID",
     "countryName": "Indonesia",
     "lat": -7.2492,
-    "lng": 112.7508
+    "lng": 112.7508,
+    "nameZh": "泗水"
   },
   {
     "name": "Surakarta",
@@ -17586,7 +17619,8 @@
     "countryCode": "IN",
     "countryName": "India",
     "lat": 27.1833,
-    "lng": 78.0167
+    "lng": 78.0167,
+    "nameZh": "阿格拉"
   },
   {
     "name": "Ahmedabad",
@@ -18048,7 +18082,8 @@
     "countryCode": "IN",
     "countryName": "India",
     "lat": 13.0878,
-    "lng": 80.2785
+    "lng": 80.2785,
+    "nameZh": "金奈"
   },
   {
     "name": "Chirang",
@@ -18566,7 +18601,8 @@
     "countryCode": "IN",
     "countryName": "India",
     "lat": 27.0,
-    "lng": 76.0
+    "lng": 76.0,
+    "nameZh": "斋浦尔"
   },
   {
     "name": "Jalandhar",
@@ -18839,7 +18875,8 @@
     "countryCode": "IN",
     "countryName": "India",
     "lat": 22.5411,
-    "lng": 88.3378
+    "lng": 88.3378,
+    "nameZh": "加尔各答"
   },
   {
     "name": "Kollam",
@@ -20001,7 +20038,8 @@
     "countryCode": "IN",
     "countryName": "India",
     "lat": 25.3167,
-    "lng": 83.0104
+    "lng": 83.0104,
+    "nameZh": "瓦拉纳西"
   },
   {
     "name": "Vellore",
@@ -20742,7 +20780,8 @@
     "countryCode": "IR",
     "countryName": "Iran",
     "lat": 35.6944,
-    "lng": 51.4215
+    "lng": 51.4215,
+    "nameZh": "德黑兰"
   },
   {
     "name": "Urmia",
@@ -20949,7 +20988,8 @@
     "countryCode": "IT",
     "countryName": "Italy",
     "lat": 45.0705,
-    "lng": 7.6868
+    "lng": 7.6868,
+    "nameZh": "都灵"
   },
   {
     "name": "Verona",
@@ -21159,7 +21199,8 @@
     "countryCode": "JO",
     "countryName": "Jordan",
     "lat": 31.9552,
-    "lng": 35.945
+    "lng": 35.945,
+    "nameZh": "安曼"
   },
   {
     "name": "Aqaba",
@@ -21357,7 +21398,10 @@
     "countryName": "Japan",
     "lat": 41.7758,
     "lng": 140.7367,
-    "nameZh": "函館"
+    "nameZh": "函馆",
+    "aliases": [
+      "函館"
+    ]
   },
   {
     "name": "Maebashi",
@@ -21629,7 +21673,10 @@
     "countryName": "Japan",
     "lat": 34.4,
     "lng": 132.45,
-    "nameZh": "広島"
+    "nameZh": "广岛",
+    "aliases": [
+      "広島"
+    ]
   },
   {
     "name": "Tokushima",
@@ -21709,7 +21756,10 @@
     "countryName": "Japan",
     "lat": 35.6895,
     "lng": 139.6917,
-    "nameZh": "東京"
+    "nameZh": "东京",
+    "aliases": [
+      "東京"
+    ]
   },
   {
     "name": "Matsumoto",
@@ -21757,7 +21807,10 @@
     "countryName": "Japan",
     "lat": 35.4333,
     "lng": 139.65,
-    "nameZh": "横浜"
+    "nameZh": "横滨",
+    "aliases": [
+      "横浜"
+    ]
   },
   {
     "name": "Yokosuka",
@@ -21845,7 +21898,10 @@
     "countryName": "Japan",
     "lat": 34.6913,
     "lng": 135.183,
-    "nameZh": "神戸"
+    "nameZh": "神户",
+    "aliases": [
+      "神戸"
+    ]
   },
   {
     "name": "Fukuyama",
@@ -21861,7 +21917,10 @@
     "countryName": "Japan",
     "lat": 33.6,
     "lng": 130.4167,
-    "nameZh": "福岡"
+    "nameZh": "福冈",
+    "aliases": [
+      "福岡"
+    ]
   },
   {
     "name": "Fukushima",
@@ -21981,7 +22040,10 @@
     "countryName": "Japan",
     "lat": 36.6,
     "lng": 136.6167,
-    "nameZh": "金沢"
+    "nameZh": "金泽",
+    "aliases": [
+      "金沢"
+    ]
   },
   {
     "name": "Nagaoka",
@@ -21997,7 +22059,10 @@
     "countryName": "Japan",
     "lat": 32.75,
     "lng": 129.8833,
-    "nameZh": "長崎"
+    "nameZh": "长崎",
+    "aliases": [
+      "長崎"
+    ]
   },
   {
     "name": "Nagano",
@@ -22061,7 +22126,10 @@
     "countryName": "Japan",
     "lat": 31.5667,
     "lng": 130.55,
-    "nameZh": "鹿児島"
+    "nameZh": "鹿儿岛",
+    "aliases": [
+      "鹿児島"
+    ]
   },
   {
     "name": "Bungoma",
@@ -22666,7 +22734,8 @@
     "countryCode": "KP",
     "countryName": "North Korea",
     "lat": 39.0339,
-    "lng": 125.7543
+    "lng": 125.7543,
+    "nameZh": "平壤"
   },
   {
     "name": "P’yŏngsŏng",
@@ -22876,7 +22945,8 @@
     "countryCode": "KR",
     "countryName": "South Korea",
     "lat": 37.4565,
-    "lng": 126.7052
+    "lng": 126.7052,
+    "nameZh": "仁川"
   },
   {
     "name": "Jeju City",
@@ -23135,7 +23205,8 @@
     "countryCode": "KZ",
     "countryName": "Kazakhstan",
     "lat": 43.2567,
-    "lng": 76.9286
+    "lng": 76.9286,
+    "nameZh": "阿拉木图"
   },
   {
     "name": "Astana",
@@ -23247,7 +23318,8 @@
     "countryCode": "LA",
     "countryName": "Laos",
     "lat": 19.886,
-    "lng": 102.135
+    "lng": 102.135,
+    "nameZh": "琅勃拉邦"
   },
   {
     "name": "Muang Phônsavan",
@@ -24556,7 +24628,8 @@
     "countryCode": "MM",
     "countryName": "Myanmar",
     "lat": 21.9747,
-    "lng": 96.0836
+    "lng": 96.0836,
+    "nameZh": "曼德勒"
   },
   {
     "name": "Mawlamyine",
@@ -24690,7 +24763,8 @@
     "countryCode": "MN",
     "countryName": "Mongolia",
     "lat": 47.8915,
-    "lng": 106.7367
+    "lng": 106.7367,
+    "nameZh": "乌兰巴托"
   },
   {
     "name": "Ulaangom",
@@ -24890,7 +24964,8 @@
     "countryCode": "MU",
     "countryName": "Mauritius",
     "lat": -20.1619,
-    "lng": 57.4989
+    "lng": 57.4989,
+    "nameZh": "路易港"
   },
   {
     "name": "Male",
@@ -25824,7 +25899,8 @@
     "countryCode": "MY",
     "countryName": "Malaysia",
     "lat": 1.4655,
-    "lng": 103.7578
+    "lng": 103.7578,
+    "nameZh": "新山"
   },
   {
     "name": "Kampung Baru Subang",
@@ -25866,7 +25942,8 @@
     "countryCode": "MY",
     "countryName": "Malaysia",
     "lat": 5.9749,
-    "lng": 116.0724
+    "lng": 116.0724,
+    "nameZh": "亚庇"
   },
   {
     "name": "Kuala Terengganu",
@@ -25901,7 +25978,8 @@
     "countryCode": "MY",
     "countryName": "Malaysia",
     "lat": 2.196,
-    "lng": 102.2405
+    "lng": 102.2405,
+    "nameZh": "马六甲"
   },
   {
     "name": "Miri",
@@ -26940,7 +27018,8 @@
     "countryCode": "NL",
     "countryName": "Netherlands",
     "lat": 51.9225,
-    "lng": 4.4792
+    "lng": 4.4792,
+    "nameZh": "鹿特丹"
   },
   {
     "name": "The Hague",
@@ -26983,7 +27062,8 @@
     "countryCode": "NO",
     "countryName": "Norway",
     "lat": 60.392,
-    "lng": 5.328
+    "lng": 5.328,
+    "nameZh": "卑尔根"
   },
   {
     "name": "Bodø",
@@ -27181,7 +27261,8 @@
     "countryCode": "NZ",
     "countryName": "New Zealand",
     "lat": -43.5333,
-    "lng": 172.6333
+    "lng": 172.6333,
+    "nameZh": "基督城"
   },
   {
     "name": "Dunedin",
@@ -27258,7 +27339,8 @@
     "countryCode": "NZ",
     "countryName": "New Zealand",
     "lat": -41.2866,
-    "lng": 174.7756
+    "lng": 174.7756,
+    "nameZh": "惠灵顿"
   },
   {
     "name": "Whangarei",
@@ -29432,7 +29514,8 @@
     "countryCode": "RO",
     "countryName": "Romania",
     "lat": 44.4323,
-    "lng": 26.1063
+    "lng": 26.1063,
+    "nameZh": "布加勒斯特"
   },
   {
     "name": "Buzău",
@@ -29726,7 +29809,8 @@
     "countryCode": "RS",
     "countryName": "Serbia",
     "lat": 44.0,
-    "lng": 21.0
+    "lng": 21.0,
+    "nameZh": "贝尔格莱德"
   },
   {
     "name": "Niš",
@@ -29887,7 +29971,8 @@
     "countryCode": "RU",
     "countryName": "Russia",
     "lat": 52.2978,
-    "lng": 104.2964
+    "lng": 104.2964,
+    "nameZh": "伊尔库茨克"
   },
   {
     "name": "Ivanovo",
@@ -30356,7 +30441,8 @@
     "countryCode": "RU",
     "countryName": "Russia",
     "lat": 43.1056,
-    "lng": 131.8735
+    "lng": 131.8735,
+    "nameZh": "海参崴"
   },
   {
     "name": "Volgograd",
@@ -30565,7 +30651,8 @@
     "countryCode": "SA",
     "countryName": "Saudi Arabia",
     "lat": 21.5424,
-    "lng": 39.198
+    "lng": 39.198,
+    "nameZh": "吉达"
   },
   {
     "name": "Jizan",
@@ -30607,7 +30694,8 @@
     "countryCode": "SA",
     "countryName": "Saudi Arabia",
     "lat": 24.6877,
-    "lng": 46.7219
+    "lng": 46.7219,
+    "nameZh": "利雅得"
   },
   {
     "name": "Sakakah",
@@ -31939,7 +32027,8 @@
     "countryCode": "TH",
     "countryName": "Thailand",
     "lat": 19.9086,
-    "lng": 99.8325
+    "lng": 99.8325,
+    "nameZh": "清莱"
   },
   {
     "name": "Chon Buri",
@@ -32128,7 +32217,11 @@
     "countryCode": "TH",
     "countryName": "Thailand",
     "lat": 6.8681,
-    "lng": 101.2501
+    "lng": 101.2501,
+    "nameZh": "芭提雅",
+    "aliases": [
+      "Pattaya"
+    ]
   },
   {
     "name": "Phatthalung",
@@ -32395,7 +32488,10 @@
     "countryName": "Thailand",
     "lat": 7.8906,
     "lng": 98.3981,
-    "nameZh": "普吉"
+    "nameZh": "普吉岛",
+    "aliases": [
+      "普吉"
+    ]
   },
   {
     "name": "Bangkok",
@@ -32747,7 +32843,8 @@
     "countryCode": "TR",
     "countryName": "Turkey",
     "lat": 39.9034,
-    "lng": 32.4331
+    "lng": 32.4331,
+    "nameZh": "安卡拉"
   },
   {
     "name": "Antakya",
@@ -32761,7 +32858,8 @@
     "countryCode": "TR",
     "countryName": "Turkey",
     "lat": 36.8981,
-    "lng": 30.5533
+    "lng": 30.5533,
+    "nameZh": "安塔利亚"
   },
   {
     "name": "Arnavutköy",
@@ -33363,7 +33461,8 @@
     "countryCode": "TR",
     "countryName": "Turkey",
     "lat": 38.4178,
-    "lng": 26.9149
+    "lng": 26.9149,
+    "nameZh": "伊兹密尔"
   },
   {
     "name": "İzmit",
@@ -33958,7 +34057,8 @@
     "countryCode": "UA",
     "countryName": "Ukraine",
     "lat": 50.4547,
-    "lng": 30.5238
+    "lng": 30.5238,
+    "nameZh": "基辅"
   },
   {
     "name": "Luhansk",
@@ -34154,7 +34254,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 33.749,
-    "lng": -84.388
+    "lng": -84.388,
+    "nameZh": "亚特兰大"
   },
   {
     "name": "Aurora",
@@ -34315,7 +34416,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 39.7392,
-    "lng": -104.9847
+    "lng": -104.9847,
+    "nameZh": "丹佛"
   },
   {
     "name": "Des Moines",
@@ -34441,7 +34543,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 29.7633,
-    "lng": -95.3633
+    "lng": -95.3633,
+    "nameZh": "休斯敦"
   },
   {
     "name": "Huntsville",
@@ -34707,7 +34810,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 28.5383,
-    "lng": -81.3792
+    "lng": -81.3792,
+    "nameZh": "奥兰多"
   },
   {
     "name": "Oxnard",
@@ -34728,7 +34832,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 39.9523,
-    "lng": -75.1638
+    "lng": -75.1638,
+    "nameZh": "费城"
   },
   {
     "name": "Phoenix",
@@ -34756,7 +34861,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 45.5234,
-    "lng": -122.6762
+    "lng": -122.6762,
+    "nameZh": "波特兰"
   },
   {
     "name": "Queens",
@@ -34847,7 +34953,8 @@
     "countryCode": "US",
     "countryName": "United States",
     "lat": 32.7157,
-    "lng": -117.1647
+    "lng": -117.1647,
+    "nameZh": "圣迭戈"
   },
   {
     "name": "San Jose",
@@ -35326,14 +35433,16 @@
     "countryCode": "UZ",
     "countryName": "Uzbekistan",
     "lat": 39.6542,
-    "lng": 66.9597
+    "lng": 66.9597,
+    "nameZh": "撒马尔罕"
   },
   {
     "name": "Tashkent",
     "countryCode": "UZ",
     "countryName": "Uzbekistan",
     "lat": 41.2647,
-    "lng": 69.2163
+    "lng": 69.2163,
+    "nameZh": "塔什干"
   },
   {
     "name": "Tirmiz",
@@ -35788,7 +35897,8 @@
     "countryCode": "VN",
     "countryName": "Vietnam",
     "lat": 16.4619,
-    "lng": 107.5955
+    "lng": 107.5955,
+    "nameZh": "顺化"
   },
   {
     "name": "Hà Tĩnh",
@@ -35872,7 +35982,8 @@
     "countryCode": "VN",
     "countryName": "Vietnam",
     "lat": 12.2451,
-    "lng": 109.1943
+    "lng": 109.1943,
+    "nameZh": "芽庄"
   },
   {
     "name": "Ninh Bình",
@@ -37090,10 +37201,71 @@
   {
     "name": "Huangshan",
     "nameZh": "黄山市",
-    "aliases": ["黄山", "屯溪", "徽州", "Huangshan City"],
+    "aliases": [
+      "黄山",
+      "屯溪",
+      "徽州",
+      "Huangshan City"
+    ],
     "countryCode": "CN",
     "countryName": "China",
     "lat": 29.7147,
     "lng": 118.338
+  },
+  {
+    "name": "Nara",
+    "nameZh": "奈良",
+    "countryCode": "JP",
+    "countryName": "Japan",
+    "lat": 34.6851,
+    "lng": 135.8048
+  },
+  {
+    "name": "Pokhara",
+    "nameZh": "博卡拉",
+    "countryCode": "NP",
+    "countryName": "Nepal",
+    "lat": 28.2096,
+    "lng": 83.9856
+  },
+  {
+    "name": "Interlaken",
+    "nameZh": "因特拉肯",
+    "countryCode": "CH",
+    "countryName": "Switzerland",
+    "lat": 46.6863,
+    "lng": 7.8632
+  },
+  {
+    "name": "Oxford",
+    "nameZh": "牛津",
+    "countryCode": "GB",
+    "countryName": "United Kingdom",
+    "lat": 51.752,
+    "lng": -1.2577
+  },
+  {
+    "name": "Dubrovnik",
+    "nameZh": "杜布罗夫尼克",
+    "countryCode": "HR",
+    "countryName": "Croatia",
+    "lat": 42.6507,
+    "lng": 18.0944
+  },
+  {
+    "name": "Cairns",
+    "nameZh": "凯恩斯",
+    "countryCode": "AU",
+    "countryName": "Australia",
+    "lat": -16.9186,
+    "lng": 145.7781
+  },
+  {
+    "name": "Hualien City",
+    "nameZh": "花莲",
+    "countryCode": "TW",
+    "countryName": "Taiwan",
+    "lat": 23.9872,
+    "lng": 121.6015
   }
 ]

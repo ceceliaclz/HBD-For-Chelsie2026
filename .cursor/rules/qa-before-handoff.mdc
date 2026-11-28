@@ -10,9 +10,18 @@ alwaysApply: true
 ```bash
 export PATH="/Users/yanmutong/.nvm/versions/node/v24.22.1/bin:$PATH"
 ./node_modules/.bin/vitest run
-node scripts/qa-agent.mjs
+node scripts/qa-local.mjs      # 用本地的假云端把所有功能走一遍，不碰真实数据
+node scripts/qa-agent.mjs      # 上线后看一眼真实网站（只读）
 ```
 
-`qa-agent.mjs` 会打开真实页面，检查：兔子链接能进共用地图而不是一直闪、12 个地方和已有日期都在、洛杉矶日期仍是 2026-10-04、相册选完可以直接确认添加且还没写进地点、封面是手账纸色。
+`qa-local.mjs` 会自己构建、起一个本地假云端（里面有兔子和啾啾那 12 个地方的副本），开几台"手机"把产品用一遍：旧链接（`?as=rabbit` / `?as=dog`）能进共用地图且 12 个地方和日期都在、改日期、加照片（可撤销，照片不上传）、移除与撤销、两台手机互相同步、新用户有自己的空地图、邀请链接加入、离线、纪念卡、足迹回放、面板可下拉关闭且能中途折返。
+
+`qa-agent.mjs` 打开真实页面，检查：兔子链接能进共用地图、12 个地方和已有日期都在、洛杉矶日期仍是 2026-10-04、呼伦贝尔没有被编出日期、新访客看到的是自己的封面（手账纸色），而不是那张共用地图。
 
 没通过就修，再跑，直到退出码是 0。不要把没测过的链接交给用户。测试时不要改云端日期，不要把测试图片加进地点。
+
+# 不能动的东西
+
+- IndexedDB 库名 `couple-travel`、版本 1（`src/storage/localDb.ts`）——大家的地点和照片都在里面。
+- `SHARED_INVITE_CODE` / `SHARED_BOOK_ID` / `ORIGINAL_COUPLE_BOOK_ID`（`src/sync/syncEngine.ts`）和 `?as=rabbit` / `?as=dog` 两条旧链接。
+- 网站路径 `/HBD-For-Chelsie2026/`（换路径不丢数据，但旧链接会失效）。

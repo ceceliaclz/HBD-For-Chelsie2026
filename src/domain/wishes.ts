@@ -1,8 +1,20 @@
-import type { Place, PlaceStatus } from './types'
+import type { Place } from './types'
 import { mergeVisitor } from './visitorUpgrade'
 
 export function isWish(place: Place): boolean {
   return place.status === 'wish'
+}
+
+export function isRemoved(place: Place): boolean {
+  return place.status === 'removed'
+}
+
+export function isVisited(place: Place): boolean {
+  return !isWish(place) && !isRemoved(place)
+}
+
+export function livePlaces(places: Place[]): Place[] {
+  return places.filter((place) => !isRemoved(place))
 }
 
 export function wishMark(place: Place): string {
@@ -21,18 +33,18 @@ export function mergeSamePlace(existing: Place, incoming: Place): Place {
   if (existingVisit || incomingVisit) {
     const visit = existingVisit ? existing : incoming
     const other = visit === existing ? incoming : existing
-    const status: PlaceStatus = 'visited'
     const wishNote = keptNote(visit) ?? keptNote(other)
-    return {
+    const merged: Place = {
       ...visit,
       id: existing.id,
-      status,
       visitor: visit.visitor,
       ...(wishNote ? { wishNote } : {}),
       photos: visit.photos?.length ? visit.photos : other.photos,
       visitedOn: visit.visitedOn ?? other.visitedOn,
       updatedAt: incoming.updatedAt,
     }
+    merged.status = 'visited'
+    return merged
   }
 
   const wishNote = keptNote(incoming) ?? keptNote(existing)

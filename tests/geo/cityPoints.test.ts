@@ -46,12 +46,14 @@ describe('cityPoints', () => {
     expect(placesForPins(places, 'dog').map((item) => item.visitedOn)).toEqual(['2024-07-04'])
   })
 
-  it('hides wishes until the wish filter is on, and never fills them into visited pins', () => {
+  it('shows wishes as pins on the whole map, but never counts them as visited', () => {
     const places = [
       place({ name: '南京', lng: 118.78, lat: 32.06 }),
       place({ name: '京都', lng: 135.76, lat: 35.01, id: 'kyoto', status: 'wish', visitor: 'rabbit' }),
     ]
-    expect(placesForPins(places, 'all').map((item) => item.name)).toEqual(['南京'])
+    expect(placesForPins(places, 'all').map((item) => item.name)).toEqual(['南京', '京都'])
+    expect(placesForPins(places, 'rabbit').map((item) => item.name)).toEqual([])
+    expect(placesForPins([...places, place({ name: '苏州', id: 'gone', status: 'removed' })], 'all')).toHaveLength(2)
     expect(placesForPins(places, 'wish').map((item) => item.name)).toEqual(['京都'])
     expect(cityPlacesForFilter(places, 'all')).toHaveLength(1)
   })

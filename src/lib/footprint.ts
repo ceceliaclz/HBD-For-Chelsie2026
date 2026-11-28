@@ -7,6 +7,7 @@ export function datedStops(places: Place[], filter: PlaceFilter): Place[] {
     .filter((place) => (
       place.placeType === 'city'
       && !isWish(place)
+      && place.status !== 'removed'
       && Boolean(place.visitedOn)
       && filter !== 'wish'
       && (filter === 'all' || place.visitor === filter)
@@ -47,19 +48,19 @@ export function segmentPoints(a: L.LatLng, b: L.LatLng): L.LatLng[] {
   })
 }
 
+export const ROUTE_CASING: L.PolylineOptions = {
+  color: '#fffaf4', weight: 8, opacity: 0.9, interactive: false, className: 'route-line',
+}
+export const ROUTE_DOTS: L.PolylineOptions = {
+  color: '#E07A62', weight: 7, opacity: 1, dashArray: '0 16', lineCap: 'round', interactive: false, className: 'route-line',
+}
+
 export function drawDottedRoute(layer: L.LayerGroup, stops: Place[]) {
   layer.clearLayers()
   if (stops.length < 2) return
   const points = routePoints(stops)
-  L.polyline(points, { color: '#fffaf4', weight: 8, opacity: 0.9, interactive: false }).addTo(layer)
-  L.polyline(points, {
-    color: '#E07A62',
-    weight: 7,
-    opacity: 1,
-    dashArray: '0 16',
-    lineCap: 'round',
-    interactive: false,
-  }).addTo(layer)
+  L.polyline(points, ROUTE_CASING).addTo(layer)
+  L.polyline(points, ROUTE_DOTS).addTo(layer)
 }
 
 function routePoints(stops: Place[]): L.LatLng[] {
