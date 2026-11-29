@@ -481,18 +481,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     window.addEventListener('resize', onWindowResize)
     const settle = window.setTimeout(() => map.invalidateSize(), 300)
 
-    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const onScheme = () => {
-      shapeSignature.current = ''
-      colorsRef.current = readMapColors(container)
-      const nowVisited = visitedCountryCodes(placesRef.current, filterRef.current)
-      countries.setStyle(((feature: GeoJSON.Feature | undefined) => styleCountry(feature, nowVisited, colorsRef.current)) as unknown as L.PathOptions)
-    }
-    scheme?.addEventListener?.('change', onScheme)
-
     const markers = liveMarkers.current
     return () => {
-      scheme?.removeEventListener?.('change', onScheme)
       window.removeEventListener('resize', onWindowResize)
       window.clearTimeout(settle)
       cancelAnimationFrame(resizeFrame)

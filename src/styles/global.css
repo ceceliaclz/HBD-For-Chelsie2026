@@ -14,7 +14,8 @@
  * Only transform / opacity move, except the deliberate height of <Collapse>.
  */
 :root {
-  color-scheme: light dark;
+  /* Always the cream paper, whatever theme the phone is in: it is a paper journal. */
+  color-scheme: light;
 
   --bg: #f3eadf;
   --paper: #fffaf4;
@@ -67,43 +68,6 @@
   font-family: "Hannotate SC", "HanziPen SC", "Wawati SC", "Yuanti SC", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
   font-synthesis-weight: none;
   -webkit-text-size-adjust: 100%;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #211a17;
-    --paper: #2e2420;
-    --paper-2: #382c27;
-    --ink: #f4e7dc;
-    --ink-soft: #c2a898;
-    --ink-faint: #94796b;
-    --line: #5c4439;
-    --dash: #8f6756;
-    --accent: #f0806b;
-    --accent-deep: #d9644f;
-    --accent-soft: #4d2d26;
-    --on-accent: #2a1612;
-    --sticker: #17110f;
-    --sticker-strong: #17110f;
-    --card-shadow: rgba(0, 0, 0, 0.38);
-    --scrim: rgba(10, 6, 5, 0.55);
-    --danger: #ff9b8f;
-    --photo-edge: #f4e7dc;
-
-    --rabbit: #ff8fa9;
-    --rabbit-soft: #4b2a34;
-    --rabbit-ink: #ffb9c9;
-    --dog: #7fcfdc;
-    --dog-soft: #22414a;
-    --dog-ink: #b0e6ee;
-    --together: #e8c26a;
-    --together-soft: #463a22;
-    --together-ink: #f2d895;
-
-    --map-ocean: #1d1714;
-    --map-land: #3a2e28;
-    --map-border: #5e4a40;
-  }
 }
 
 *,
