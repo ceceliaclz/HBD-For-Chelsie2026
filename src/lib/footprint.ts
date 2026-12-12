@@ -49,10 +49,10 @@ export function segmentPoints(a: L.LatLng, b: L.LatLng): L.LatLng[] {
 }
 
 export const ROUTE_CASING: L.PolylineOptions = {
-  color: '#fffaf4', weight: 8, opacity: 0.9, interactive: false, className: 'route-line',
+  color: '#fffefa', weight: 6, opacity: 0.95, interactive: false, className: 'route-line',
 }
 export const ROUTE_DOTS: L.PolylineOptions = {
-  color: '#E07A62', weight: 7, opacity: 1, dashArray: '0 16', lineCap: 'round', interactive: false, className: 'route-line',
+  color: '#35362c', weight: 2.2, opacity: 1, dashArray: '1 8', lineCap: 'round', interactive: false, className: 'route-line',
 }
 
 /**

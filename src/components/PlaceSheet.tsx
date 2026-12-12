@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Profiles } from '../domain/profiles'
-import type { Place, Role, Visitor } from '../domain/types'
+import { WORD_MAX, type Place, type PlaceWords, type Role, type Visitor } from '../domain/types'
+import { otherRole } from '../domain/profiles'
 import { isWish } from '../domain/wishes'
 import { placeLabel } from '../geo/placeLabel'
 import { localToday } from '../lib/dates'
@@ -18,6 +19,9 @@ export interface PlaceSheetProps {
   myRole: Role
   /** Photos reach the other phone (true) or stay on this one (false). */
   photosTravel: boolean
+  /** The line each person left here. */
+  words?: PlaceWords
+  onWord: (text: string) => void
   onClose: () => void
   onVisitor: (visitor: Visitor) => void
   onVisitedOn: (visitedOn: string) => void
@@ -35,6 +39,8 @@ export function PlaceSheet({
   profiles,
   myRole,
   photosTravel,
+  words,
+  onWord,
   onClose,
   onVisitor,
   onVisitedOn,
@@ -45,10 +51,18 @@ export function PlaceSheet({
   onRemove,
 }: PlaceSheetProps) {
   const [noteDraft, setNoteDraft] = useState<{ id: string; text: string } | null>(null)
+  const [wordDraft, setWordDraft] = useState<{ id: string; text: string } | null>(null)
   if (!place) return null
   const wish = isWish(place)
   const photos = place.photos ?? []
   const note = noteDraft?.id === place.id ? noteDraft.text : place.wishNote ?? ''
+  const myWord = wordDraft?.id === place.id ? wordDraft.text : words?.[myRole] ?? ''
+  const theirRole = otherRole(myRole)
+  const theirWord = words?.[theirRole] ?? ''
+  const commitWord = () => {
+    if (wordDraft && wordDraft.id === place.id && wordDraft.text.trim() !== (words?.[myRole] ?? '')) onWord(wordDraft.text)
+    setWordDraft(null)
+  }
 
   return (
     <Sheet
@@ -59,6 +73,29 @@ export function PlaceSheet({
       className="place-sheet"
     >
       <div className="form">
+        <section className="says" aria-label="想说的话">
+          <label className="say say--mine" data-visitor={myRole}>
+            <span className="say__face" aria-hidden="true">{profiles[myRole].emoji}</span>
+            <span className="visually-hidden">{profiles[myRole].name} 想说的话</span>
+            <input
+              type="text"
+              value={myWord}
+              maxLength={WORD_MAX}
+              placeholder="想对这里说点什么…"
+              enterKeyHint="done"
+              onChange={(event) => setWordDraft({ id: place.id, text: event.target.value })}
+              onBlur={commitWord}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur()
+              }}
+            />
+          </label>
+          <p className={`say say--theirs${theirWord ? '' : ' is-empty'}`} data-visitor={theirRole}>
+            <span className="say__text">{theirWord || `${profiles[theirRole].name} 还没写`}</span>
+            <span className="say__face" aria-hidden="true">{profiles[theirRole].emoji}</span>
+          </p>
+        </section>
+
         <div className="form__group">
           <span className="form__label">{wish ? '谁想去' : '谁去过'}</span>
           <Segmented

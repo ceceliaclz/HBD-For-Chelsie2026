@@ -8,7 +8,7 @@ import {
   type Profile,
   type Profiles,
 } from '../domain/profiles'
-import type { CoupleBook, Member, Place, Role, Visitor } from '../domain/types'
+import { WORD_MAX, type CoupleBook, type Member, type Place, type Role, type Visitor, type WordsByPlace } from '../domain/types'
 import { livePlaces } from '../domain/wishes'
 import { photoRefs, withPhotos } from '../domain/photos'
 import type { CityHit } from '../geo/citySearch'
@@ -39,6 +39,8 @@ import {
   syncNow,
   ORIGINAL_COUPLE_BOOK_ID,
   SHARED_INVITE_CODE,
+  wordEditsKey,
+  wordsKey,
   type InviteView,
 } from '../sync/syncEngine'
 import { queuePhotoRemoval, reclaimPhotoRefs } from '../sync/photoSync'
@@ -164,6 +166,7 @@ export function useBookStore() {
   const [news, setNews] = useState<RemoteNews | null>(null)
   /** True once this cloud carries photos to the other phone. */
   const [photosTravel, setPhotosTravel] = useState(false)
+  const [words, setWords] = useState<WordsByPlace>({})
   const signatureRef = useRef('')
   const knownKeysRef = useRef<Set<string> | null>(null)
   const sessionRef = useRef<string | null>(null)
@@ -206,6 +209,7 @@ export function useBookStore() {
       // Unknown on an old install: assume yes rather than nag for an invite.
       setPartnerJoined(savedPartner ?? Boolean(savedBook))
       setPhotosTravel(savedTravel ?? false)
+      if (savedBook) void getMeta<WordsByPlace>(wordsKey(savedBook.id)).then((saved) => { if (active && saved) setWords(saved) })
       sessionRef.current = savedBook?.id ?? null
       setReady(true)
     })
@@ -229,6 +233,7 @@ export function useBookStore() {
             : current
         ))
       }
+      if (result.words) setWords(result.words)
       if (result.partnerJoined !== undefined) setPartnerJoined(result.partnerJoined)
       if (result.mode) {
         setPhotosTravel(result.mode === 'private')
@@ -284,6 +289,7 @@ export function useBookStore() {
     signatureRef.current = ''
     setSyncStatus('idle')
     setNews(null)
+    setWords((await getMeta<WordsByPlace>(wordsKey(session.book.id))) ?? {})
     setBook(session.book)
     setMember(session.member)
     setPartnerJoined((await getMeta<boolean>(META_KEYS.partnerJoined)) ?? false)
@@ -406,6 +412,25 @@ export function useBookStore() {
     return before
   }, [editPlace, syncSoon])
 
+  /** Writes (or clears) my one line about a place. Shown at once, sent on the next sync. */
+  const setWord = useCallback(async (target: Place, text: string) => {
+    const [current, me] = await Promise.all([loadBook(), loadMember()])
+    if (!current || !me) return
+    const line = [...text.trim()].slice(0, WORD_MAX).join('')
+    const edits = (await getMeta<Record<string, string>>(wordEditsKey(current.id))) ?? {}
+    edits[target.id] = line
+    await setMeta(wordEditsKey(current.id), edits)
+    setWords((all) => {
+      const entry = { ...(all[target.id] ?? {}) }
+      if (line) entry[me.role] = line
+      else delete entry[me.role]
+      const next = { ...all, [target.id]: entry }
+      void setMeta(wordsKey(current.id), next)
+      return next
+    })
+    syncSoon()
+  }, [syncSoon])
+
   const removePlace = useCallback((target: Place) => (
     editPlace(target, (place) => ({ ...place, status: 'removed' as const }))
   ), [editPlace])
@@ -446,6 +471,8 @@ export function useBookStore() {
     removePlace,
     addPhotos,
     removePhoto,
+    words,
+    setWord,
     updateProfile,
   }
 }

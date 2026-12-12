@@ -54,3 +54,13 @@ export interface Place {
   photoRefs?: string[]
   updatedAt: string
 }
+
+/** One line from each of the two people about a place. */
+export interface PlaceWords {
+  rabbit?: string
+  dog?: string
+}
+
+export type WordsByPlace = Record<string, PlaceWords>
+
+export const WORD_MAX = 80

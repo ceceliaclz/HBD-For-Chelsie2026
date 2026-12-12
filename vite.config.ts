@@ -5,7 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 // https://vite.dev/config/
 // GitHub Pages project URL: https://ceceliaclz.github.io/HBD-For-Chelsie2026/
 export default defineConfig({
-  base: '/HBD-For-Chelsie2026/',
+  // MAP_BASE lets a trial copy live in a sub-folder next to the real one.
+  base: process.env.MAP_BASE ?? '/HBD-For-Chelsie2026/',
   plugins: [
     react(),
     // Workbox SW generation hangs in this environment; keep manifest-only for deploy.

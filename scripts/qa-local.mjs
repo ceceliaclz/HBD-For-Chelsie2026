@@ -21,7 +21,7 @@ import { servePages } from './serve-pages.mjs'
 const MODE = process.argv[2] === 'open' ? 'open' : 'private'
 const PRIVATE = MODE === 'private'
 console.log(`— ${MODE} cloud —`)
-const cloud = createMockCloud({ privateApi: PRIVATE, locked: PRIVATE })
+const cloud = createMockCloud({ privateApi: PRIVATE, locked: PRIVATE, words: PRIVATE })
 cloud.seed(sharedBookSeed())
 const CLOUD = `http://127.0.0.1:${await cloud.listen()}`
 
@@ -71,7 +71,7 @@ const rabbit=await mk()
 await rabbit.goto(URL+'?as=rabbit'); await rabbit.waitForSelector('.home'); await rabbit.waitForTimeout(1200)
 let text=await rabbit.evaluate(()=>document.body.innerText)
 ok('兔子旧链接进入共享地图', (await rabbit.locator('.pin').count())===12, (await rabbit.locator('.pin').count())+' pins')
-ok('抬头是 兔子 ♥ 啾啾', /兔子\s*♥\s*啾啾/.test(text) && text.includes('一起走过的地方'))
+ok('抬头是 兔子 ♥ 啾啾', (await rabbit.locator('.party').getAttribute('aria-label'))==='兔子 和 啾啾' && text.includes('一起走过的地方'))
 for(const d of ['2026.10.4','2026.10.1','2026.9.25','2026.5.1','2025.8.22']) ok('日期在 '+d, (await rabbit.locator('.pin__date',{hasText:d}).count())>=1)
 ok('没有邀请提示(两人都在)', (await rabbit.locator('.chip--invite').isVisible())===false)
 const dog=await mk()
@@ -135,7 +135,7 @@ if (PRIVATE) {
 await rabbit.locator('.pin__name',{hasText:'马尼拉'}).dispatchEvent('click'); await rabbit.waitForTimeout(500)
 await rabbit.getByRole('button',{name:'从地图上移除'}).click(); await rabbit.waitForTimeout(1500)
 ok('移除后标记消失', (await rabbit.locator('.pin').count())===11)
-ok('统计随之变化', (await rabbit.locator('.stats').innerText()).replace(/\s+/g,'').includes('4国'), await rabbit.locator('.stats').innerText())
+ok('统计随之变化', (await rabbit.locator('.tally').innerText()).replace(/\s+/g,'').includes('4国'), await rabbit.locator('.tally').innerText())
 db=await dump(); ok('云端留下墓碑', db.places.find(p=>p.name==='马尼拉').status==='removed')
 await dog.evaluate(()=>window.dispatchEvent(new Event('focus'))); await dog.waitForTimeout(1500)
 ok('另一台手机也移除了', (await dog.locator('.pin').count())===11)
@@ -183,9 +183,9 @@ await rabbit.waitForTimeout(500)
 // ---------- rename -> other phone sees it
 await rabbit.getByRole('button',{name:'设置和邀请'}).click(); await rabbit.waitForTimeout(400)
 await rabbit.getByLabel('你的名字').fill('兔兔'); await rabbit.getByRole('button',{name:'关闭'}).click(); await rabbit.waitForTimeout(1500)
-ok('改名后抬头更新', /兔兔\s*♥\s*啾啾/.test(await rabbit.locator('.home__names').innerText()))
+ok('改名后抬头更新', (await rabbit.locator('.party').getAttribute('aria-label'))==='兔兔 和 啾啾')
 await dog.evaluate(()=>window.dispatchEvent(new Event('focus'))); await dog.waitForTimeout(1500)
-ok('对方看到新名字', /啾啾\s*♥\s*兔兔/.test(await dog.locator('.home__names').innerText()), await dog.locator('.home__names').innerText())
+ok('对方看到新名字', (await dog.locator('.party').getAttribute('aria-label'))==='啾啾 和 兔兔', await dog.locator('.party').getAttribute('aria-label'))
 
 // ---------- offline pill
 await rabbit.context().setOffline(true); await rabbit.evaluate(()=>window.dispatchEvent(new Event('focus'))); await rabbit.waitForTimeout(3600)
@@ -206,7 +206,7 @@ await rabbit.getByRole('button',{name:'关闭'}).click(); await rabbit.waitForTi
 // ---------- reload keeps photos (IndexedDB) and everything
 await rabbit.reload(); await rabbit.waitForSelector('.home'); await rabbit.waitForTimeout(1200)
 ok('刷新后照片还在', (await rabbit.locator('.pin--photo').count())===1)
-ok('刷新后不带参数也进共享地图', /兔兔\s*♥\s*啾啾/.test(await rabbit.locator('.home__names').innerText()))
+ok('刷新后不带参数也进共享地图', (await rabbit.locator('.party').getAttribute('aria-label'))==='兔兔 和 啾啾')
 await rabbit.goto(URL); await rabbit.waitForSelector('.home'); await rabbit.waitForTimeout(800)
 ok('根地址直接回到自己的地图', (await rabbit.locator('.pin').count())>=14, (await rabbit.locator('.pin').count())+'')
 
@@ -215,7 +215,7 @@ const solo=await mk()
 await solo.goto(URL); await solo.waitForTimeout(700)
 ok('新用户看到引导页', (await solo.evaluate(()=>document.body.innerText)).includes('把我们去过的地方'))
 await solo.getByRole('button',{name:'开始点亮'}).click(); await solo.waitForSelector('.home'); await solo.waitForTimeout(1500)
-ok('新用户有自己的空地图，不是那对情侣的', (await solo.locator('.pin').count())===0 && (await solo.locator('.home__names').innerText()).includes('OUR LITTLE WORLD'))
+ok('新用户有自己的空地图，不是那对情侣的', (await solo.locator('.pin').count())===0 && (await solo.locator('.party__face').count())===1)
 ok('没人加入时有邀请入口', await solo.locator('.chip--invite').isVisible())
 db=await dump(); const mine=db.couple_books.find(b=>b.invite_code!=='X5MPHP')
 ok('新地图已上云', !!mine)
@@ -251,13 +251,25 @@ const dl=solo.waitForEvent('download',{timeout:15000}).catch(()=>null)
 await solo.getByRole('button',{name:'保存一张地图纪念卡'}).click()
 const file=await dl; ok('纪念卡可以保存', !!file, file?file.suggestedFilename():'')
 // footprint playback + interrupt
-await rabbit.getByRole('button',{name:'足迹'}).click(); await rabbit.waitForTimeout(400)
-ok('足迹打开后才出现回放', await rabbit.getByRole('button',{name:'回放'}).isVisible())
-await rabbit.getByRole('button',{name:'回放'}).click(); await rabbit.waitForTimeout(1300)
+if (PRIVATE) {
+  // one line from each of the two people
+  await rabbit.locator('.pin__name').first().dispatchEvent('click'); await rabbit.waitForSelector('.says'); await rabbit.waitForTimeout(400)
+  const spot=(await rabbit.locator('.sheet__title').innerText()).trim()
+  await rabbit.locator('.say--mine input').fill('这里我想再来一次'); await rabbit.keyboard.press('Enter'); await rabbit.waitForTimeout(300)
+  await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(500)
+  ok('写了一句话，标记上多了引号', (await rabbit.locator('.pin__say').count())===1)
+  await dog.waitForTimeout(12500)
+  await dog.locator('.pin__name',{hasText:spot}).first().dispatchEvent('click'); await dog.waitForSelector('.says'); await dog.waitForTimeout(400)
+  ok('对方看到这句话', (await dog.locator('.say--theirs').innerText()).includes('这里我想再来一次'), await dog.locator('.say--theirs').innerText())
+  ok('对方自己那句还空着、可以写', (await dog.locator('.say--mine input').inputValue())==='')
+  await dog.keyboard.press('Escape'); await dog.waitForTimeout(500)
+}
+ok('时间线上按日期排着去过的地方', (await rabbit.locator('.timeline__stop').count())>=2, String(await rabbit.locator('.timeline__stop').count()))
+await rabbit.locator('.timeline__play').click(); await rabbit.waitForTimeout(1300)
 ok('回放中显示记忆卡', await rabbit.locator('.memory').isVisible())
 await rabbit.mouse.click(200,300); await rabbit.waitForTimeout(400)
 ok('世界画了三份，过了日期变更线也有地图', (await rabbit.locator('.country-shape').count()) > 500)
-ok('碰一下地图就停下', (await rabbit.locator('.memory').count())===0 && await rabbit.getByRole('button',{name:'回放'}).isVisible())
+ok('碰一下地图就停下', (await rabbit.locator('.memory').count())===0 && (await rabbit.locator('.timeline.is-playing').count())===0)
 if (!PRIVATE) {
 // strict cloud (no tombstones)
 await cfg({strictStatus:true})

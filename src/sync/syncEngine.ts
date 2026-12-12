@@ -1,4 +1,4 @@
-import type { CoupleBook, Member, Place, Role } from '../domain/types'
+import type { CoupleBook, Member, Place, Role, WordsByPlace } from '../domain/types'
 import { generateInviteCode } from '../domain/inviteCode'
 import {
   mergeProfiles,
@@ -48,6 +48,8 @@ interface PlaceRow {
   visited_on: string | null
   status?: string | null
   wish_note?: string | null
+  word_rabbit?: string | null
+  word_dog?: string | null
   updated_at: string
 }
 
@@ -505,6 +507,62 @@ export interface SyncResult {
   /** Photos are still waiting to go up or come down; sync again soon. */
   morePhotos?: boolean
   mode?: CloudMode
+  words?: WordsByPlace
+}
+
+export function wordsKey(bookId: string): string {
+  return `${META_KEYS.words}:${bookId}`
+}
+export function wordEditsKey(bookId: string): string {
+  return `${META_KEYS.wordEdits}:${bookId}`
+}
+
+/**
+ * "一句想说的话". Sends the lines written on this phone, then works out what
+ * every place says now: the cloud's lines, with this phone's own unsent
+ * lines on top. A cloud that does not know about lines yet simply keeps
+ * them waiting here.
+ */
+async function syncWords(input: {
+  bookId: string
+  token: string
+  role: Role
+  rows: PlaceRow[]
+}): Promise<WordsByPlace> {
+  const { bookId, token, role, rows } = input
+  const known = new Set(rows.map((row) => row.id))
+  const pending = (await getMeta<Record<string, string>>(wordEditsKey(bookId))) ?? {}
+  const sent: Record<string, string> = {}
+  for (const [placeId, text] of Object.entries(pending)) {
+    if (!known.has(placeId)) continue
+    const { error } = await cloud().rpc('map_set_word', { p_book: bookId, p_token: token, p_place: placeId, p_text: text })
+    if (error) break
+    sent[placeId] = text
+  }
+  if (Object.keys(sent).length) {
+    // Only what was sent is forgotten; a line typed meanwhile stays queued.
+    const latest = (await getMeta<Record<string, string>>(wordEditsKey(bookId))) ?? {}
+    for (const [placeId, text] of Object.entries(sent)) {
+      if (latest[placeId] === text) delete latest[placeId]
+    }
+    await setMeta(wordEditsKey(bookId), latest)
+  }
+  const stillPending = (await getMeta<Record<string, string>>(wordEditsKey(bookId))) ?? {}
+  const words: WordsByPlace = {}
+  for (const row of rows) {
+    const mine = stillPending[row.id] ?? sent[row.id]
+    const entry = {
+      ...(row.word_rabbit ? { rabbit: row.word_rabbit } : {}),
+      ...(row.word_dog ? { dog: row.word_dog } : {}),
+    }
+    if (mine !== undefined) {
+      if (mine) entry[role] = mine
+      else delete entry[role]
+    }
+    if (entry.rabbit || entry.dog) words[row.id] = entry
+  }
+  await setMeta(wordsKey(bookId), words)
+  return words
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -604,6 +662,7 @@ async function runSyncOnce(): Promise<SyncResult> {
 
   let partnerJoined: boolean | undefined
   let morePhotos = false
+  let words: WordsByPlace | undefined
   const startedWith = book.markerPack
   try {
     if (mode === 'open') await ensure()
@@ -654,6 +713,7 @@ async function runSyncOnce(): Promise<SyncResult> {
     }
 
     if (pulled) {
+      words = await syncWords({ bookId: book.id, token, role: member.role, rows: pulled.places })
       // Photos travel last, a few at a time, so places are never kept waiting.
       try {
         morePhotos = await syncPhotos({ bookId: book.id, token, cloudPhotos: pulled.photos })
@@ -663,7 +723,7 @@ async function runSyncOnce(): Promise<SyncResult> {
       }
     }
   } catch {
-    return { status: 'pulled', places, book, partnerJoined, mode }
+    return { status: 'pulled', places, book, partnerJoined, mode, words }
   }
-  return { status: 'ok', places, book, partnerJoined, morePhotos, mode }
+  return { status: 'ok', places, book, partnerJoined, morePhotos, mode, words }
 }

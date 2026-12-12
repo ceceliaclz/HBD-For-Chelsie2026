@@ -5,11 +5,7 @@ import { visitorEmoji, type Profiles } from '../domain/profiles'
 import type { Place, PlaceFilter } from '../domain/types'
 import { isWish, wishMark } from '../domain/wishes'
 import { cityAuraGeoJson, placesForPins } from '../geo/cityPoints'
-import {
-  countryBorderColor,
-  countryWashColor,
-  visitedCountryCodes,
-} from '../geo/countryLookup'
+import { visitedCountryCodes } from '../geo/countryLookup'
 import { fitMapToPlaces, placesBoundsPadding } from '../geo/fitPlaces'
 import {
   CITY_OUTLINE_MIN_ZOOM,
@@ -30,6 +26,8 @@ export interface MapViewProps {
   places: Place[]
   filter: PlaceFilter
   profiles: Profiles
+  /** Ids of places someone has left a line on. */
+  spoken?: Set<string>
   onLongPress: (lngLat: { lng: number; lat: number }) => void
   onPlaceOpen?: (place: Place) => void
   onMapReady?: (map: L.Map | null) => void
@@ -68,29 +66,32 @@ function tilt(id: string): number {
 }
 
 /** The pin's inner HTML. Everything is positioned in CSS around the map point. */
-export function placeMarkerHtml(place: Place, profiles: Profiles): string {
+export function placeMarkerHtml(place: Place, profiles: Profiles, hasWords = false): string {
+  const say = hasWords ? '<span class="pin__say" aria-hidden="true">“</span>' : ''
   const label = escapeHtml(placeLabel(place))
   const when = place.visitedOn ? `<span class="pin__date">${escapeHtml(prettyDate(place.visitedOn))}</span>` : ''
   const name = `<span class="pin__name">${label}${when}</span>`
   if (isWish(place)) {
-    return `<div class="pin pin--wish" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp" title="${wishMark(place)}">♡</span>${name}</div></div>`
+    return `<div class="pin pin--wish" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp" title="${wishMark(place)}">♡</span>${say}${name}</div></div>`
   }
   const photos = place.photos ?? []
   if (!photos.length) {
     const emoji = escapeHtml(visitorEmoji(profiles, place.visitor))
-    return `<div class="pin pin--stamp" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp">${emoji}</span>${name}</div></div>`
+    return `<div class="pin pin--stamp" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stamp">${emoji}</span>${say}${name}</div></div>`
   }
   const visible = photos.slice(-3)
   const shots = visible.map((photo, index) => (
     `<span class="pin__shot pin__shot--${visible.length}-${index}" style="background-image:url('${escapeHtml(photo)}')"></span>`
   )).join('')
   const count = photos.length > visible.length ? `<span class="pin__count">${photos.length}</span>` : ''
-  return `<div class="pin pin--photo" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stack">${shots}<span class="pin__tape"></span>${count}</span>${name}</div></div>`
+  return `<div class="pin pin--photo" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stack">${shots}<span class="pin__tape"></span>${count}</span>${say}${name}</div></div>`
 }
 
 interface MapColors {
   land: string
   border: string
+  lit: string
+  coast: string
 }
 
 function readMapColors(element: HTMLElement): MapColors {
@@ -98,6 +99,8 @@ function readMapColors(element: HTMLElement): MapColors {
   return {
     land: style.getPropertyValue('--map-land').trim() || '#f7f1e8',
     border: style.getPropertyValue('--map-border').trim() || '#e4cfc0',
+    lit: style.getPropertyValue('--map-lit').trim() || '#f6df85',
+    coast: style.getPropertyValue('--map-coast').trim() || '#5f97a5',
   }
 }
 
@@ -108,15 +111,16 @@ function styleCountry(
 ): L.PathOptions {
   const code = featureCountryCode(feature?.properties)
   if (code && visited.has(code)) {
+    // Lit with one highlighter, like colouring a printed map by hand.
     return {
-      fillColor: countryWashColor(code),
-      fillOpacity: 0.62,
-      color: countryBorderColor(code),
-      weight: 1.2,
-      opacity: 0.95,
+      fillColor: colors.lit,
+      fillOpacity: 0.92,
+      color: colors.coast,
+      weight: 1.4,
+      opacity: 1,
     }
   }
-  return { fillColor: colors.land, fillOpacity: 1, color: colors.border, weight: 0.8, opacity: 1 }
+  return { fillColor: colors.land, fillOpacity: 1, color: colors.border, weight: 1, opacity: 1 }
 }
 
 interface LiveMarker {
@@ -130,6 +134,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   places,
   filter,
   profiles,
+  spoken,
   onLongPress,
   onPlaceOpen,
   onMapReady,
@@ -143,12 +148,14 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   const placesById = useRef(new Map<string, Place>())
   const hadPlaces = useRef(false)
   const firstPaint = useRef(true)
-  const colorsRef = useRef<MapColors>({ land: '#f7f1e8', border: '#e4cfc0' })
+  const colorsRef = useRef<MapColors>({ land: '#c6dbdc', border: '#9dbfc4', lit: '#f6df85', coast: '#5f97a5' })
   const placesRef = useRef(places)
   const filterRef = useRef(filter)
   const onMapReadyRef = useRef(onMapReady)
   const onLongPressRef = useRef(onLongPress)
   const onPlaceOpenRef = useRef(onPlaceOpen)
+  const spokenRef = useRef(spoken)
+  spokenRef.current = spoken
 
   onMapReadyRef.current = onMapReady
   placesRef.current = places
@@ -258,7 +265,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     const animateArrivals = !instant && newcomers <= BULK
     for (const place of next) {
       placesById.current.set(place.id, place)
-      const html = placeMarkerHtml(place, nextProfiles)
+      const html = placeMarkerHtml(place, nextProfiles, spokenRef.current?.has(place.id) ?? false)
       const existing = live.get(place.id)
       if (existing && existing.lat === place.lat && existing.lng === place.lng) {
         if (existing.html !== html) {
@@ -367,9 +374,14 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       // Drag past the edge and you are quietly brought back to the copy that has the pins.
       worldCopyJump: true,
       maxZoom: 16,
+      // Draw well past the screen edge, so land is already there when the map flies.
+      renderer: L.svg({ padding: 1 }),
       ...mapInteractionOptions,
     })
     mapRef.current = map
+    // While the map zooms its outlines are stretched; let them fade until it settles.
+    map.on('zoomstart', () => container.classList.add('is-zooming'))
+    map.on('zoomend', () => container.classList.remove('is-zooming'))
     colorsRef.current = readMapColors(container)
 
     const visited = visitedCountryCodes(placesRef.current, filterRef.current)
@@ -518,7 +530,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       fitMapToPlaces(map, places, { animate: !prefersReducedMotion() })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, filter, profiles])
+  }, [places, filter, profiles, spoken])
 
   return (
     <div

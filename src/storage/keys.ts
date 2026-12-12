@@ -14,6 +14,10 @@ export const META_KEYS = {
   photoRemovals: 'photoRemovals',
   /** Whether this cloud syncs photos (remembered for offline opens). */
   photosTravel: 'photosTravel',
+  /** Per map: the line each person left on each place (place id → { rabbit, dog }). */
+  words: 'words',
+  /** Per map: lines written here that the cloud has not received yet (place id → text). */
+  wordEdits: 'wordEdits',
 } as const
 
 export function placeKey(place: Pick<Place, 'placeType' | 'countryCode' | 'name'>): string {

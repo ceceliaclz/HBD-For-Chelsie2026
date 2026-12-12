@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Map as LeafletMap } from 'leaflet'
-import { IconCamera, IconFootprint, IconHeart, IconPlay, IconSettings, IconStop } from '../components/icons'
+import { IconCamera, IconHeart, IconSettings } from '../components/icons'
+import { Timeline } from '../components/Timeline'
+import { datedStops } from '../lib/footprint'
 import { MapView, type MapHandle } from '../components/MapView'
 import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
 import { PlaceSheet } from '../components/PlaceSheet'
@@ -37,7 +39,7 @@ export function HomePage({ store }: { store: BookStore }) {
   const {
     places, profiles, partnerJoined, photosTravel, syncStatus, news,
     addPlace, editPlace, restorePlace, removePlace, updateProfile, sync,
-    addPhotos: storePhotos, removePhoto: dropPhoto,
+    addPhotos: storePhotos, removePhoto: dropPhoto, words, setWord,
   } = store
   const book = store.book!
   const member = store.member!
@@ -48,16 +50,26 @@ export function HomePage({ store }: { store: BookStore }) {
   const [capturing, setCapturing] = useState(false)
   const [inviting, setInviting] = useState(false)
   const mapHandle = useRef<MapHandle>(null)
-  const footprint = useFootprint(map, places, filter)
+  const me = profiles[member.role]
+  const partner = profiles[otherRole(member.role)]
+  const years = useMemo(
+    () => [...new Set(datedStops(places, filter).map((place) => (place.visitedOn ?? '').slice(0, 4)))].sort(),
+    [places, filter],
+  )
+  const [pickedYear, setPickedYear] = useState<string | null>(null)
+  // The newest year unless another was chosen (and still exists).
+  const year = pickedYear && years.includes(pickedYear) ? pickedYear : years[years.length - 1] ?? ''
+  const footprint = useFootprint(map, places, filter, {
+    year,
+    traveler: partnerJoined ? `${me.emoji}${partner.emoji}` : me.emoji,
+  })
+  const spoken = useMemo(() => new Set(Object.keys(words)), [words])
 
   useEffect(() => { warmSearch() }, [])
 
   const stats = useMemo(() => computeStats(places), [places])
   const visited = useMemo(() => places.filter(isVisited), [places])
   const wishCount = places.length - visited.length
-  const me = profiles[member.role]
-  const partner = profiles[otherRole(member.role)]
-
   // Filters only earn their place once there is more than one kind of footprint.
   const visitorsPresent = useMemo(() => new Set(visited.map((place) => place.visitor)), [visited])
   const showFilters = visitorsPresent.size > 1
@@ -271,6 +283,7 @@ export function HomePage({ store }: { store: BookStore }) {
         places={places}
         filter={filter}
         profiles={profiles}
+        spoken={spoken}
         onMapReady={setMap}
         onPlaceOpen={(place) => {
           if (footprint.playing) return
@@ -297,18 +310,22 @@ export function HomePage({ store }: { store: BookStore }) {
 
       <header className="home__top">
         <div className="home__meta">
-          <p className="eyebrow home__names">
-            {partnerJoined
-              ? <>{me.emoji} {me.name} <span className="home__heart" aria-label="和">♥</span> {partner.name} {partner.emoji}</>
-              : 'OUR LITTLE WORLD'}
-          </p>
+          <div className="party" aria-label={partnerJoined ? `${me.name} 和 ${partner.name}` : me.name}>
+            <span className="party__face" data-visitor={member.role} title={me.name}>{me.emoji}</span>
+            {partnerJoined && (
+              <>
+                <span className="party__heart" aria-hidden="true">♥</span>
+                <span className="party__face" data-visitor={otherRole(member.role)} title={partner.name}>{partner.emoji}</span>
+              </>
+            )}
+          </div>
           <h1 className="home__title">一起走过的地方</h1>
           <Collapse open={!empty}>
-            <div className="stats" aria-label="旅行统计">
-              <span className="stat"><span aria-hidden="true">🌍</span><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
-              <span className="stat"><span aria-hidden="true">🏙️</span><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
-              <span className="stat"><span aria-hidden="true">💞</span><strong><RollingNumber value={stats.togetherCount} /></strong> 一起</span>
-            </div>
+            <p className="tally" aria-label="旅行统计">
+              <span><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
+              <span><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
+              <span>一起 <strong><RollingNumber value={stats.togetherCount} /></strong> 处</span>
+            </p>
           </Collapse>
           <Collapse open={!partnerJoined}>
             <button type="button" className="chip chip--invite" disabled={inviting} onClick={() => void invite()}>
@@ -363,41 +380,43 @@ export function HomePage({ store }: { store: BookStore }) {
             <div className="memory__text">
               <b>{footprint.memory.name}</b>
               <span>{footprint.memory.caption}</span>
+              {(['rabbit', 'dog'] as const).map((role) => {
+                const line = words[footprint.memory!.placeId]?.[role]
+                return line
+                  ? <p key={role} className="memory__say" data-visitor={role}><span aria-hidden="true">{profiles[role].emoji}</span>{line}</p>
+                  : null
+              })}
             </div>
           </section>
         )}
 
-        <div className={`foot${footprint.available ? ' is-on' : ''}`} inert={!footprint.available}>
-          <button
-            type="button"
-            className={`chip chip--play${footprint.shown ? ' is-on' : ''}`}
-            tabIndex={footprint.shown ? 0 : -1}
-            aria-hidden={!footprint.shown}
-            onClick={() => {
+        {footprint.stops.length > 0 && (
+          <Timeline
+            stops={footprint.stops}
+            years={years}
+            year={year}
+            onYear={(next) => {
+              footprint.hide()
+              setPickedYear(next)
+            }}
+            playing={footprint.playing}
+            canPlay={footprint.available}
+            routeShown={footprint.shown}
+            activeId={footprint.memory?.placeId ?? openPlaceId}
+            onPlay={() => {
               if (footprint.playing) footprint.stop()
               else void footprint.play()
             }}
-          >
-            <span className={`swap-icon${footprint.playing ? ' is-b' : ''}`}>
-              <IconPlay size={16} />
-              <IconStop size={16} />
-            </span>
-            {footprint.playing ? '停下' : '回放'}
-          </button>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={footprint.shown}
-            title="把写了日期的地方按时间连起来"
-            onClick={footprint.toggle}
-          >
-            <IconFootprint size={16} />
-            足迹
-          </button>
-        </div>
+            onPick={(place) => {
+              if (footprint.playing) footprint.stop()
+              mapHandle.current?.focusPlace(place)
+              setSheet({ kind: 'place', id: place.id })
+            }}
+            onHideRoute={footprint.hide}
+          />
+        )}
 
         <section className="dock" aria-label="筛选与点亮">
-          <span className="tape tape--dock" aria-hidden="true" />
           <Collapse open={showFilters}>
             <div className="chips" role="group" aria-label="看谁的足迹">
               {filters.map((item) => (
@@ -458,6 +477,8 @@ export function HomePage({ store }: { store: BookStore }) {
         countryName={countryName}
         profiles={profiles}
         myRole={member.role}
+        words={openPlace ? words[openPlace.id] : undefined}
+        onWord={(text) => { if (openPlace) void setWord(openPlace, text) }}
         photosTravel={photosTravel}
         onClose={() => setSheet(null)}
         onVisitor={(visitor) => { if (openPlace) void editPlace(openPlace, (p) => ({ ...p, visitor })) }}

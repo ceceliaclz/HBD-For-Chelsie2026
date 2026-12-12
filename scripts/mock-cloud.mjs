@@ -51,6 +51,8 @@ export function createMockCloud(options = {}) {
     strictStatus: false,
     /** supabase/01-private-maps-add.sql has been run: the map_* functions exist. */
     privateApi: false,
+    /** supabase/04-place-words.sql has been run. */
+    words: true,
     /** supabase/02-private-maps-lock.sql has been run: the tables cannot be read directly. */
     locked: false,
     ...options,
@@ -277,6 +279,14 @@ export function createMockCloud(options = {}) {
     map_set_names({ p_book, p_token, p_marker_pack }) {
       memberOf(p_book, p_token)
       db.couple_books.find((row) => row.id === p_book).marker_pack = p_marker_pack
+      return null
+    },
+    map_set_word({ p_book, p_token, p_place, p_text }) {
+      if (!config.words) throw fail(404, 'PGRST202', 'Could not find the function public.map_set_word in the schema cache')
+      const member = memberOf(p_book, p_token)
+      const row = db.places.find((place) => place.id === p_place && place.book_id === p_book)
+      const line = String(p_text ?? '').trim().slice(0, 80) || null
+      if (row) row[member.role === 'rabbit' ? 'word_rabbit' : 'word_dog'] = line
       return null
     },
     map_photo_add({ p_book, p_token, p_id, p_place_id, p_path }) {
