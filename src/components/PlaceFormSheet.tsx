@@ -124,6 +124,7 @@ export function PlaceFormSheet({
       onClose={onClose}
       eyebrow={mode === 'visited' ? '记下一处' : '还没去'}
       title={mode === 'visited' ? '点亮新地方' : '添加心愿'}
+      className="classic"
     >
       <form className="form" onSubmit={submit}>
         <Segmented

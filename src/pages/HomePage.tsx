@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Map as LeafletMap } from 'leaflet'
+import type { Globe } from '../globe/Globe'
 import { IconCamera, IconHeart, IconSettings } from '../components/icons'
 import { Timeline } from '../components/Timeline'
 import { datedStops } from '../lib/footprint'
-import { MapView, type MapHandle } from '../components/MapView'
+import { MapView, flatView, type MapHandle } from '../components/MapView'
 import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
 import { PlaceSheet } from '../components/PlaceSheet'
 import { SettingsSheet } from '../components/SettingsSheet'
@@ -46,7 +46,7 @@ export function HomePage({ store }: { store: BookStore }) {
   const toast = useToast()
   const [filter, setFilter] = useState<PlaceFilter>('all')
   const [sheet, setSheet] = useState<OpenSheet>(null)
-  const [map, setMap] = useState<LeafletMap | null>(null)
+  const [map, setMap] = useState<Globe | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [inviting, setInviting] = useState(false)
   const mapHandle = useRef<MapHandle>(null)
@@ -217,7 +217,7 @@ export function HomePage({ store }: { store: BookStore }) {
     setCapturing(true)
     try {
       const blob = await captureMemoryCard({
-        map,
+        map: flatView(map),
         places,
         profiles,
         title: partnerJoined ? `${me.name} 和 ${partner.name} 的地图` : '我们的地图',

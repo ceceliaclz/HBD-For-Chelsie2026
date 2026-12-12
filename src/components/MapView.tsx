@@ -1,17 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
 import { visitorEmoji, type Profiles } from '../domain/profiles'
 import type { Place, PlaceFilter } from '../domain/types'
 import { isWish, wishMark } from '../domain/wishes'
 import { cityAuraGeoJson, placesForPins } from '../geo/cityPoints'
 import { visitedCountryCodes } from '../geo/countryLookup'
-import { fitMapToPlaces, placesBoundsPadding } from '../geo/fitPlaces'
-import {
-  CITY_OUTLINE_MIN_ZOOM,
-  CITY_OUTLINE_SCALE_KM,
-  mapInteractionOptions,
-} from '../geo/mapPresentation'
+import { placesBoundsPadding } from '../geo/fitPlaces'
+import { CITY_OUTLINE_MIN_ZOOM, CITY_OUTLINE_SCALE_KM } from '../geo/mapPresentation'
+import { Globe, type GlobeColors, type LngLat } from '../globe/Globe'
 import { placeLabel } from '../geo/placeLabel'
 import { prettyDate } from '../lib/dates'
 import { MOTION, prefersReducedMotion, tick } from '../ui/motion'
@@ -30,7 +26,7 @@ export interface MapViewProps {
   spoken?: Set<string>
   onLongPress: (lngLat: { lng: number; lat: number }) => void
   onPlaceOpen?: (place: Place) => void
-  onMapReady?: (map: L.Map | null) => void
+  onMapReady?: (globe: Globe | null) => void
 }
 
 export interface MapHandle {
@@ -87,44 +83,41 @@ export function placeMarkerHtml(place: Place, profiles: Profiles, hasWords = fal
   return `<div class="pin pin--photo" data-visitor="${place.visitor}" style="--tilt:${tilt(place.id)}deg"><div class="pin__body"><span class="pin__stack">${shots}<span class="pin__tape"></span>${count}</span>${say}${name}</div></div>`
 }
 
-interface MapColors {
-  land: string
-  border: string
-  lit: string
-  coast: string
-}
-
-function readMapColors(element: HTMLElement): MapColors {
+function readColors(element: HTMLElement): GlobeColors {
   const style = getComputedStyle(element)
+  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   return {
-    land: style.getPropertyValue('--map-land').trim() || '#f7f1e8',
-    border: style.getPropertyValue('--map-border').trim() || '#e4cfc0',
-    lit: style.getPropertyValue('--map-lit').trim() || '#f6df85',
-    coast: style.getPropertyValue('--map-coast').trim() || '#5f97a5',
+    ocean: read('--map-ocean', '#e5edf0'),
+    land: read('--map-land', '#c6dbdc'),
+    border: read('--map-border', '#a3c3c7'),
+    lit: read('--map-lit', '#f6df85'),
+    coast: read('--map-coast', '#5f97a5'),
+    wave: read('--map-wave', '#79b1b9'),
+    ink: read('--ink', '#35362c'),
+    paper: read('--paper', '#fffefa'),
   }
 }
 
-function styleCountry(
-  feature: GeoJSON.Feature | undefined,
-  visited: Set<string>,
-  colors: MapColors,
-): L.PathOptions {
-  const code = featureCountryCode(feature?.properties)
-  if (code && visited.has(code)) {
-    // Lit with one highlighter, like colouring a printed map by hand.
-    return {
-      fillColor: colors.lit,
-      fillOpacity: 0.92,
-      color: colors.coast,
-      weight: 1.4,
-      opacity: 1,
-    }
-  }
-  return { fillColor: colors.land, fillOpacity: 1, color: colors.border, weight: 1, opacity: 1 }
+/**
+ * The keepsake card is a flat map. This answers its questions about framing
+ * with ordinary web-map maths, from wherever the globe is turned to.
+ */
+export function flatView(globe: Globe): L.Map {
+  const crs = L.CRS.EPSG3857
+  const view = globe.getView()
+  const size = globe.getSize()
+  const zoom = Math.min(8, Math.max(1, globe.mapZoom))
+  return {
+    getSize: () => L.point(size.width, size.height),
+    getCenter: () => L.latLng(view.center[1], view.center[0]),
+    getZoom: () => zoom,
+    project: (at: L.LatLngExpression, z: number = zoom) => crs.latLngToPoint(L.latLng(at), z),
+    unproject: (point: L.PointExpression, z: number = zoom) => crs.pointToLatLng(L.point(point), z),
+  } as unknown as L.Map
 }
 
-interface LiveMarker {
-  marker: L.Marker
+interface LivePin {
+  element: HTMLElement
   html: string
   lat: number
   lng: number
@@ -140,15 +133,11 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   onMapReady,
 }, ref) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<L.Map | null>(null)
-  const countriesLayerRef = useRef<L.FeatureGroup | null>(null)
-  const aurasLayerRef = useRef<L.GeoJSON | null>(null)
-  const markersLayerRef = useRef<L.LayerGroup | null>(null)
-  const liveMarkers = useRef(new Map<string, LiveMarker>())
+  const globeRef = useRef<Globe | null>(null)
+  const livePins = useRef(new Map<string, LivePin>())
   const placesById = useRef(new Map<string, Place>())
   const hadPlaces = useRef(false)
   const firstPaint = useRef(true)
-  const colorsRef = useRef<MapColors>({ land: '#c6dbdc', border: '#9dbfc4', lit: '#f6df85', coast: '#5f97a5' })
   const placesRef = useRef(places)
   const filterRef = useRef(filter)
   const onMapReadyRef = useRef(onMapReady)
@@ -164,7 +153,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   onPlaceOpenRef.current = onPlaceOpen
 
   function pinElement(id: string): HTMLElement | null {
-    return liveMarkers.current.get(id)?.marker.getElement()?.querySelector<HTMLElement>('.pin') ?? null
+    return livePins.current.get(id)?.element.querySelector<HTMLElement>('.pin') ?? null
   }
 
   function hop(id: string) {
@@ -176,29 +165,36 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     pin.addEventListener('animationend', () => pin.classList.remove('pin--hop'), { once: true })
   }
 
+  function frame(globe: Globe, all: Place[], animate: boolean) {
+    const points = all
+      .filter((place) => Number.isFinite(place.lng) && Number.isFinite(place.lat) && !(place.lng === 0 && place.lat === 0))
+      // Newest first: among equals, the globe turns to where they were last.
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((place): LngLat => [place.lng, place.lat])
+    globe.fit(points, { animate })
+  }
+
   useImperativeHandle(ref, () => ({
     focusPlace(place) {
-      const map = mapRef.current
-      if (!map) return
-      const size = map.getSize()
+      const globe = globeRef.current
+      if (!globe) return
+      const size = globe.getSize()
       const padding = placesBoundsPadding()
-      const point = map.latLngToContainerPoint([place.lat, place.lng])
-      const inView = point.x > padding.left && point.x < size.x - padding.right
-        && point.y > padding.top && point.y < size.y - padding.bottom
+      const at: LngLat = [place.lng, place.lat]
+      const point = globe.project(at)
+      const inView = point.visible && globe.facing(at) > 0.45
+        && point.x > padding.left && point.x < size.width - padding.right
+        && point.y > padding.top && point.y < size.height - padding.bottom
       if (inView) {
         hop(place.id)
         return
       }
-      const zoom = Math.max(map.getZoom(), 5)
+      const k = Math.max(globe.getView().k, globe.kForMapZoom(5))
       if (prefersReducedMotion()) {
-        map.setView([place.lat, place.lng], zoom, { animate: false })
+        globe.setView(at, k)
         return
       }
-      const distance = map.getCenter().distanceTo([place.lat, place.lng])
-      // Near hops are quick; crossing an ocean takes a little longer.
-      const duration = Math.min(0.9, Math.max(0.5, distance / 9_000_000 + 0.45))
-      map.once('moveend', () => hop(place.id))
-      map.flyTo([place.lat, place.lng], zoom, { duration, easeLinearity: 0.3 })
+      void globe.flyTo(at, k, 750).then(() => hop(place.id))
     },
     pulse(placeIds) {
       // Wait a frame so pins that just arrived exist.
@@ -209,19 +205,20 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   /**
    * When pins crowd together their name tags would print over each other.
    * The most recently touched place keeps its tag; tags that would collide
-   * with one already shown step back until there is room (zoom in).
+   * with one already shown step back until there is room (come closer).
    */
   const declutterFrame = useRef(0)
   function declutter() {
     cancelAnimationFrame(declutterFrame.current)
     declutterFrame.current = requestAnimationFrame(() => {
-      const entries = [...liveMarkers.current.entries()]
+      const entries = [...livePins.current.entries()]
         .map(([id, entry]) => ({
-          tag: entry.marker.getElement()?.querySelector<HTMLElement>('.pin__name') ?? null,
+          tag: entry.element.querySelector<HTMLElement>('.pin__name'),
+          behind: entry.element.classList.contains('is-behind'),
           at: placesById.current.get(id)?.updatedAt ?? '',
         }))
-        .filter((entry): entry is { tag: HTMLElement; at: string } => (
-          entry.tag !== null && !entry.tag.closest('.pin--off')
+        .filter((entry): entry is { tag: HTMLElement; behind: boolean; at: string } => (
+          entry.tag !== null && !entry.behind && !entry.tag.closest('.pin--off')
         ))
         .sort((a, b) => b.at.localeCompare(a.at))
       // Read every box first, then write, so the browser lays out only once.
@@ -239,24 +236,25 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     })
   }
 
-  function reconcileMarkers(next: Place[], nextProfiles: Profiles) {
-    const layer = markersLayerRef.current
-    if (!layer) return
-    const live = liveMarkers.current
+  function reconcilePins(next: Place[], nextProfiles: Profiles) {
+    const globe = globeRef.current
+    if (!globe) return
+    const live = livePins.current
     const wanted = new Set(next.map((place) => place.id))
     const instant = firstPaint.current
 
     for (const [id, entry] of live) {
       if (wanted.has(id)) continue
       live.delete(id)
-      const pin = entry.marker.getElement()?.querySelector<HTMLElement>('.pin')
+      const pin = entry.element.querySelector<HTMLElement>('.pin')
       if (pin && !prefersReducedMotion()) {
-        // Leave first, then go — so a filter change reads as pins stepping out.
+        // Leave first, then go — so a change reads as pins stepping out.
         pin.classList.add('pin--leave')
-        entry.marker.off('click')
-        window.setTimeout(() => layer.removeLayer(entry.marker), MOTION.markerOut)
+        entry.element.style.pointerEvents = 'none'
+        const element = entry.element
+        window.setTimeout(() => { if (globe.pinElement(id) === element) globe.removePin(id) }, MOTION.markerOut)
       } else {
-        layer.removeLayer(entry.marker)
+        globe.removePin(id)
       }
     }
 
@@ -269,60 +267,53 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       const existing = live.get(place.id)
       if (existing && existing.lat === place.lat && existing.lng === place.lng) {
         if (existing.html !== html) {
-          const element = existing.marker.getElement()
           // Same pin, new face (a photo, a date): swap the content in place.
-          if (element) {
-            element.innerHTML = html
-            element.querySelector('.pin')?.classList.add('pin--swap')
-          }
+          existing.element.innerHTML = html
+          existing.element.querySelector('.pin')?.classList.add('pin--swap')
           existing.html = html
         }
         continue
       }
-      if (existing) layer.removeLayer(existing.marker)
-      const marker = L.marker([place.lat, place.lng], {
-        icon: L.divIcon({ className: 'pin-anchor', html, iconSize: [0, 0], iconAnchor: [0, 0] }),
-        interactive: true,
-        keyboard: true,
-        alt: place.name,
-        riseOnHover: true,
-      })
+      const element = globe.addPin(place.id, [place.lng, place.lat], html)
+      element.setAttribute('aria-label', place.name)
       const id = place.id
-      marker.on('click', () => {
+      const open = () => {
         const current = placesById.current.get(id)
         if (current) onPlaceOpenRef.current?.(current)
+      }
+      element.addEventListener('click', open)
+      element.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        open()
       })
-      marker.addTo(layer)
-      const pin = marker.getElement()?.querySelector<HTMLElement>('.pin')
+      const pin = element.querySelector<HTMLElement>('.pin')
       if (pin && animateArrivals) {
         pin.classList.add('pin--enter')
         // A handful arriving together ripple in; never a long wait.
         pin.style.animationDelay = `${Math.min(arriving * 20, 200)}ms`
         arriving += 1
       }
-      live.set(place.id, { marker, html, lat: place.lat, lng: place.lng })
+      live.set(place.id, { element, html, lat: place.lat, lng: place.lng })
     }
     firstPaint.current = false
     declutter()
   }
 
   /**
-   * A filter does not rebuild the map: every pin stays where it is and the
-   * ones that do not match simply step back. Switching is instant and cheap,
-   * however many places there are.
+   * A filter does not rebuild the globe: every pin stays where it is and the
+   * ones that do not match simply step back.
    */
   function applyFilter(all: Place[], nextFilter: PlaceFilter) {
     const visible = new Set(placesForPins(all, nextFilter).map((place) => place.id))
     const changes: Array<{ element: HTMLElement; pin: HTMLElement; off: boolean }> = []
-    for (const [id, entry] of liveMarkers.current) {
-      const element = entry.marker.getElement()
-      const pin = element?.querySelector<HTMLElement>('.pin')
-      if (!element || !pin) continue
+    for (const [id, entry] of livePins.current) {
+      const pin = entry.element.querySelector<HTMLElement>('.pin')
+      if (!pin) continue
       const off = !visible.has(id)
-      if (pin.classList.contains('pin--off') !== off) changes.push({ element, pin, off })
+      if (pin.classList.contains('pin--off') !== off) changes.push({ element: entry.element, pin, off })
     }
-    // A few pins fade one by one. A crowd changes in one step: nobody can
-    // follow a hundred fades, and the phone should not have to draw them.
+    // A few pins fade one by one. A crowd changes in one step.
     const container = containerRef.current
     if (container && changes.length > BULK) {
       container.classList.add('map-view--instant')
@@ -344,89 +335,65 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
 
   const shapeSignature = useRef('')
   function paintShapes(all: Place[], nextFilter: PlaceFilter) {
-    const countries = countriesLayerRef.current
-    const auras = aurasLayerRef.current
-    if (!countries || !auras) return
+    const globe = globeRef.current
+    if (!globe) return
     const visited = visitedCountryCodes(all, nextFilter)
     const cityKeys = all
       .filter((place) => place.placeType === 'city' && place.status !== 'wish' && place.status !== 'removed'
         && (nextFilter === 'all' || place.visitor === nextFilter))
       .map((place) => `${place.lat},${place.lng}`)
     const signature = `${[...visited].sort().join(',')}|${cityKeys.join(';')}`
-    // Nothing a person could see has changed: leave the SVG alone.
+    // Nothing a person could see has changed: leave the drawing alone.
     if (signature === shapeSignature.current) return
     shapeSignature.current = signature
-    countries.setStyle(((feature: GeoJSON.Feature | undefined) => styleCountry(feature, visited, colorsRef.current)) as unknown as L.PathOptions)
-    auras.clearLayers()
-    auras.addData(cityAuraGeoJson(all, nextFilter, CITY_OUTLINE_SCALE_KM) as GeoJSON.GeoJsonObject)
+    globe.setLit(visited)
+    globe.setAuras(
+      cityAuraGeoJson(all, nextFilter, CITY_OUTLINE_SCALE_KM).features as GeoJSON.Feature[],
+      globe.kForMapZoom(CITY_OUTLINE_MIN_ZOOM),
+    )
   }
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container || mapRef.current) return
+    if (!container || globeRef.current) return
 
-    const map = L.map(container, {
-      center: [18, 15],
-      zoom: 2,
-      // Fractional zoom lets "show everything" really fit a narrow phone.
-      zoomSnap: 0.1,
-      minZoom: 0.6,
-      // Drag past the edge and you are quietly brought back to the copy that has the pins.
-      worldCopyJump: true,
-      maxZoom: 16,
-      // Draw well past the screen edge, so land is already there when the map flies.
-      renderer: L.svg({ padding: 1 }),
-      ...mapInteractionOptions,
+    const globe = new Globe(container, readColors(container), () => {
+      const padding = placesBoundsPadding()
+      const wide = window.innerWidth >= 720
+      return { top: padding.top - (wide ? 60 : 4), bottom: wide ? 176 : 196 }
     })
-    mapRef.current = map
-    // While the map zooms its outlines are stretched; let them fade until it settles.
-    map.on('zoomstart', () => container.classList.add('is-zooming'))
-    map.on('zoomend', () => container.classList.remove('is-zooming'))
-    colorsRef.current = readMapColors(container)
-
-    const visited = visitedCountryCodes(placesRef.current, filterRef.current)
-    // The world is drawn three times side by side, so there is always map
-    // past the date line — a trip from China to America never runs off the edge.
-    const world = atlasCountriesData()
-    const countries = L.featureGroup([-360, 0, 360].map((shift) => L.geoJSON(world, {
-      style: (feature) => ({ ...styleCountry(feature, visited, colorsRef.current), className: 'country-shape' }),
-      coordsToLatLng: (coords) => L.latLng(coords[1]!, coords[0]! + shift),
-      interactive: false,
-    }))).addTo(map)
-    countriesLayerRef.current = countries
-
-    const auras = L.geoJSON(
-      cityAuraGeoJson(placesRef.current, filterRef.current, CITY_OUTLINE_SCALE_KM),
-      { style: { className: 'city-aura' }, interactive: false },
-    )
-    aurasLayerRef.current = auras
-
-    markersLayerRef.current = L.layerGroup().addTo(map)
+    globeRef.current = globe
+    globe.setLand(atlasCountriesData().features, (feature) => featureCountryCode(feature.properties))
 
     const syncZoomState = () => {
-      const zoom = map.getZoom()
-      container.classList.toggle('map-view--far', zoom < 3.5)
-      if (zoom >= CITY_OUTLINE_MIN_ZOOM) {
-        if (!map.hasLayer(auras)) auras.addTo(map)
-      } else if (map.hasLayer(auras)) {
-        map.removeLayer(auras)
-      }
+      container.classList.toggle('map-view--far', globe.mapZoom < 3.5)
     }
-    map.on('zoomend', syncZoomState)
-    map.on('zoomend', declutter)
+    let lastTidy = 0
+    const offMove = globe.on('move', () => {
+      // Tags are tidied now and then while turning, and once more at rest.
+      const now = performance.now()
+      if (now - lastTidy < 220) return
+      lastTidy = now
+      declutter()
+    })
+    const offEnd = globe.on('moveend', () => {
+      syncZoomState()
+      declutter()
+    })
 
     if (placesRef.current.length > 0) {
       hadPlaces.current = true
-      fitMapToPlaces(map, placesRef.current, { animate: false })
+      frame(globe, placesRef.current, false)
     }
     syncZoomState()
-    onMapReadyRef.current?.(map)
+    onMapReadyRef.current?.(globe)
 
     // Long press: a ring grows under the finger so the wait is visible.
     let pressTimer: number | undefined
     let pressStart: { x: number; y: number } | null = null
     let ring: HTMLElement | null = null
     let lastTouchAt = 0
+    let pressFired = false
     const cancelPress = () => {
       if (pressStart) lastTouchAt = Date.now()
       window.clearTimeout(pressTimer)
@@ -436,15 +403,18 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       ring = null
     }
 
-    map.on('contextmenu', (event: L.LeafletMouseEvent) => {
-      L.DomEvent.preventDefault(event.originalEvent)
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault()
       // A touch long-press also raises contextmenu on some phones; only act once.
       if (Date.now() - lastTouchAt < 1200) return
-      onLongPressRef.current({ lng: event.latlng.lng, lat: event.latlng.lat })
-    })
+      const rect = container.getBoundingClientRect()
+      const at = globe.invert(event.clientX - rect.left, event.clientY - rect.top)
+      if (at) onLongPressRef.current({ lng: at[0], lat: at[1] })
+    }
 
     const onTouchStart = (event: TouchEvent) => {
       lastTouchAt = Date.now()
+      pressFired = false
       cancelPress()
       if (event.touches.length !== 1) return
       if ((event.target as HTMLElement).closest('.pin')) return
@@ -452,8 +422,10 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       const rect = container.getBoundingClientRect()
       const x = touch.clientX - rect.left
       const y = touch.clientY - rect.top
+      const at = globe.invert(x, y)
+      // Off the edge of the globe there is nowhere to light up.
+      if (!at) return
       pressStart = { x: touch.clientX, y: touch.clientY }
-      const latlng = map.containerPointToLatLng(L.point(x, y))
       ring = document.createElement('div')
       ring.className = 'press-ring'
       ring.style.left = `${x}px`
@@ -468,7 +440,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
           done.classList.add('press-ring--done')
           window.setTimeout(() => done.remove(), 260)
         }
-        onLongPressRef.current({ lng: latlng.lng, lat: latlng.lat })
+        pressFired = true
+        onLongPressRef.current({ lng: at[0], lat: at[1] })
       }, LONG_PRESS_MS)
     }
     const onTouchMove = (event: TouchEvent) => {
@@ -479,55 +452,61 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       }
       if (Math.hypot(touch.clientX - pressStart.x, touch.clientY - pressStart.y) > LONG_PRESS_SLOP) cancelPress()
     }
+    container.addEventListener('contextmenu', onContextMenu)
     container.addEventListener('touchstart', onTouchStart, { passive: true })
     container.addEventListener('touchmove', onTouchMove, { passive: true })
-    container.addEventListener('touchend', cancelPress, { passive: true })
+    // Lifting the finger after a long press must not also tap whatever has just opened under it.
+    const onTouchEnd = (event: TouchEvent) => {
+      if (pressFired && event.cancelable) event.preventDefault()
+      pressFired = false
+      cancelPress()
+    }
+    container.addEventListener('touchend', onTouchEnd)
     container.addEventListener('touchcancel', cancelPress, { passive: true })
-    map.on('dragstart zoomstart', cancelPress)
 
     let resizeFrame = 0
     const onWindowResize = () => {
       cancelAnimationFrame(resizeFrame)
-      resizeFrame = requestAnimationFrame(() => map.invalidateSize())
+      resizeFrame = requestAnimationFrame(() => globe.resize())
     }
     window.addEventListener('resize', onWindowResize)
-    const settle = window.setTimeout(() => map.invalidateSize(), 300)
+    const settle = window.setTimeout(() => globe.resize(), 300)
 
-    const markers = liveMarkers.current
+    const pins = livePins.current
     return () => {
       window.removeEventListener('resize', onWindowResize)
       window.clearTimeout(settle)
       cancelAnimationFrame(resizeFrame)
       cancelAnimationFrame(declutterFrame.current)
+      container.removeEventListener('contextmenu', onContextMenu)
       container.removeEventListener('touchstart', onTouchStart)
       container.removeEventListener('touchmove', onTouchMove)
-      container.removeEventListener('touchend', cancelPress)
+      container.removeEventListener('touchend', onTouchEnd)
       container.removeEventListener('touchcancel', cancelPress)
       cancelPress()
+      offMove()
+      offEnd()
       onMapReadyRef.current?.(null)
-      map.remove()
-      mapRef.current = null
-      countriesLayerRef.current = null
-      aurasLayerRef.current = null
-      markersLayerRef.current = null
-      markers.clear()
+      globe.destroy()
+      globeRef.current = null
+      pins.clear()
       firstPaint.current = true
       shapeSignature.current = ''
     }
   }, [])
 
   useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
+    const globe = globeRef.current
+    if (!globe) return
     paintShapes(places, filter)
-    reconcileMarkers(placesForPins(places, 'all'), profiles)
+    reconcilePins(placesForPins(places, 'all'), profiles)
     applyFilter(places, filter)
 
-    // Only the very first places frame the map. After that the map stays
+    // Only the very first places frame the globe. After that it stays
     // where the person left it, whatever arrives from the other phone.
     if (!hadPlaces.current && places.length > 0) {
       hadPlaces.current = true
-      fitMapToPlaces(map, places, { animate: !prefersReducedMotion() })
+      frame(globe, places, !prefersReducedMotion())
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [places, filter, profiles, spoken])
@@ -535,9 +514,10 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
   return (
     <div
       ref={containerRef}
-      className="map-view"
+      className="map-view globe"
       role="application"
-      aria-label="我们的旅行地图。双指缩放，长按任意位置可以点亮那里"
+      tabIndex={0}
+      aria-label="我们的旅行地球。拖动可以转动，双指缩放，长按任意位置可以点亮那里"
     />
   )
 })

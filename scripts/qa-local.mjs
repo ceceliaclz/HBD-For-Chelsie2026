@@ -145,14 +145,14 @@ await dog.evaluate(()=>window.dispatchEvent(new Event('focus'))); await dog.wait
 ok('另一台手机也回来', (await dog.locator('.pin').count())===12)
 
 // ---------- add on one phone -> news on the other, map does not move
-const before=await dog.evaluate(()=>document.querySelector('.leaflet-map-pane').style.transform)
+const before=await dog.evaluate(()=>document.querySelector('.pin-anchor').style.transform)
 await rabbit.getByRole('button',{name:'点亮新地方'}).click(); await rabbit.waitForTimeout(400)
 await rabbit.getByLabel('搜城市或国家').fill('巴黎'); await rabbit.waitForTimeout(200)
 await rabbit.getByRole('button',{name:'点亮 巴黎'}).click(); await rabbit.waitForTimeout(1600)
 ok('添加后有提示', (await rabbit.locator('.toast').innerText()).includes('巴黎 亮起来了'))
 await dog.evaluate(()=>window.dispatchEvent(new Event('focus'))); await dog.waitForTimeout(1500)
 ok('对方收到新地点提示', (await dog.locator('.toast').innerText().catch(()=>'')).includes('兔子 点亮了 巴黎'), await dog.locator('.toast').innerText().catch(()=>'none'))
-ok('对方地图没有被移动', before===await dog.evaluate(()=>document.querySelector('.leaflet-map-pane').style.transform))
+ok('对方地图没有被移动', before===await dog.evaluate(()=>document.querySelector('.pin-anchor').style.transform))
 ok('对方看到 13 个标记', (await dog.locator('.pin').count())===13)
 // filter chips appear only when >1 kinds
 ok('只有一种归属时不出现筛选', (await rabbit.locator('.chips').isVisible())===false)
@@ -268,7 +268,7 @@ ok('时间线上按日期排着去过的地方', (await rabbit.locator('.timelin
 await rabbit.locator('.timeline__play').click(); await rabbit.waitForTimeout(1300)
 ok('回放中显示记忆卡', await rabbit.locator('.memory').isVisible())
 await rabbit.mouse.click(200,300); await rabbit.waitForTimeout(400)
-ok('世界画了三份，过了日期变更线也有地图', (await rabbit.locator('.country-shape').count()) > 500)
+ok('地球画出来了', await rabbit.locator('.globe__canvas').evaluate((c)=>{const x=c.getContext('2d').getImageData(Math.round(c.width/2),Math.round(c.height*0.45),1,1).data; return x[3]>0}))
 ok('碰一下地图就停下', (await rabbit.locator('.memory').count())===0 && (await rabbit.locator('.timeline.is-playing').count())===0)
 if (!PRIVATE) {
 // strict cloud (no tombstones)

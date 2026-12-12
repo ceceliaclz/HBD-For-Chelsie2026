@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import L, { type Map as LeafletMap } from 'leaflet'
+import { geoDistance, geoInterpolate } from 'd3-geo'
 import type { Place, PlaceFilter } from '../domain/types'
 import { prettyDate } from '../lib/dates'
-import { ROUTE_CASING, ROUTE_DOTS, datedStops, drawDottedRoute, routeLeg } from '../lib/footprint'
+import type { Globe, LngLat } from '../globe/Globe'
+import { datedStops, routeLegs } from '../lib/footprint'
 import { prefersReducedMotion } from '../ui/motion'
 
 export interface FootprintMemory {
@@ -25,7 +26,7 @@ function wait(ms: number) {
  * be stopped at any moment — by the button, or just by touching the map.
  */
 export function useFootprint(
-  map: LeafletMap | null,
+  globe: Globe | null,
   places: Place[],
   filter: PlaceFilter,
   options: { year?: string; traveler?: string } = {},
@@ -33,7 +34,6 @@ export function useFootprint(
   const [shown, setShown] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [memory, setMemory] = useState<FootprintMemory | null>(null)
-  const layerRef = useRef<L.LayerGroup | null>(null)
   const token = useRef(0)
   const stops = datedStops(places, filter)
     .filter((place) => !options.year || (place.visitedOn ?? '').startsWith(options.year))
@@ -43,30 +43,18 @@ export function useFootprint(
   const stopsRef = useRef(stops)
   stopsRef.current = stops
 
-  useEffect(() => {
-    if (!map) {
-      layerRef.current = null
-      return
-    }
-    const layer = L.layerGroup().addTo(map)
-    layerRef.current = layer
-    return () => {
-      layer.remove()
-      layerRef.current = null
-    }
-  }, [map])
-
   const stop = useCallback(() => {
     token.current += 1
     setPlaying(false)
     setMemory(null)
-    map?.stop()
-  }, [map])
+    globe?.stop()
+    globe?.setRider(null)
+  }, [globe])
 
-  // Touching the map takes the wheel back.
+  // Touching the globe takes the wheel back.
   useEffect(() => {
-    if (!map || !playing) return
-    const container = map.getContainer()
+    if (!globe || !playing) return
+    const container = globe.container
     const interrupt = () => stop()
     container.addEventListener('pointerdown', interrupt)
     container.addEventListener('wheel', interrupt, { passive: true })
@@ -74,37 +62,33 @@ export function useFootprint(
       container.removeEventListener('pointerdown', interrupt)
       container.removeEventListener('wheel', interrupt)
     }
-  }, [map, playing, stop])
+  }, [globe, playing, stop])
 
   const stopsKey = stops.map((place) => `${place.id}:${place.visitedOn}`).join('|')
   useEffect(() => {
-    const layer = layerRef.current
-    if (!layer || playing) return
-    drawDottedRoute(layer, shown && available ? stopsRef.current : [])
-  }, [map, shown, available, playing, stopsKey])
+    if (!globe || playing) return
+    globe.setRoute(shown && available ? routeLegs(stopsRef.current) : [])
+  }, [globe, shown, available, playing, stopsKey])
 
   useEffect(() => {
     if (!available && shown) setShown(false)
   }, [available, shown])
 
   const play = useCallback(async () => {
-    const layer = layerRef.current
     const list = stopsRef.current
-    if (!map || !layer || list.length < 2) return
+    if (!globe || list.length < 2) return
     const mine = token.current + 1
     token.current = mine
     const alive = () => token.current === mine
     const reduced = prefersReducedMotion()
     setShown(true)
     setPlaying(true)
-    layer.clearLayers()
+    globe.setRoute([])
+    const close = globe.kForMapZoom(6.2)
 
-    async function present(place: Place, at: L.LatLng) {
-      if (reduced) map!.setView(at, 6.2, { animate: false })
-      else {
-        map!.flyTo(at, 6.2, { duration: 0.7 })
-        await wait(720)
-      }
+    async function present(place: Place, at: LngLat) {
+      if (reduced) globe!.setView(at, close)
+      else await globe!.flyTo(at, close, 800)
       if (!alive()) return
       const all = place.photos ?? []
       const photos = all.slice(0, PHOTOS_PER_STOP)
@@ -128,83 +112,48 @@ export function useFootprint(
       }
     }
 
-    async function travel(from: L.LatLng, to: L.LatLng) {
-      const leg = routeLeg(from, to)
-      const { points } = leg
-      const near = from.distanceTo(points[points.length - 1]!) < 300000
-      const casing = L.polyline([points[0]!], ROUTE_CASING).addTo(layer!)
-      const line = L.polyline([points[0]!], ROUTE_DOTS).addTo(layer!)
-      // Across the date line the same leg is also drawn where it arrives.
-      const mirrorCasing = leg.mirror ? L.polyline([leg.mirror[0]!], ROUTE_CASING).addTo(layer!) : null
-      const mirrorLine = leg.mirror ? L.polyline([leg.mirror[0]!], ROUTE_DOTS).addTo(layer!) : null
-      // A little traveller rides at the head of the line.
-      const rider = travelerRef.current
-        ? L.marker(points[0]!, {
-            icon: L.divIcon({ className: 'rider-anchor', html: `<span class="rider">${travelerRef.current}</span>`, iconSize: [0, 0] }),
-            interactive: false,
-            zIndexOffset: 2000,
-          }).addTo(layer!)
-        : null
-      const riderMirror = rider && leg.mirror
-        ? L.marker(leg.mirror[0]!, {
-            icon: L.divIcon({ className: 'rider-anchor', html: `<span class="rider">${travelerRef.current}</span>`, iconSize: [0, 0] }),
-            interactive: false,
-            zIndexOffset: 2000,
-          }).addTo(layer!)
-        : null
-      const draw = (count: number) => {
-        rider?.setLatLng(points[count]!)
-        riderMirror?.setLatLng(leg.mirror![count]!)
-        casing.setLatLngs(points.slice(0, count + 1))
-        line.setLatLngs(points.slice(0, count + 1))
-        mirrorCasing?.setLatLngs(leg.mirror!.slice(0, count + 1))
-        mirrorLine?.setLatLngs(leg.mirror!.slice(0, count + 1))
-      }
-      /** Step from the far copy of the world back onto the real one. Nothing appears to move. */
-      const comeHome = () => {
-        if (leg.wrap === 0) return
-        const center = map!.getCenter()
-        map!.setView([center.lat, center.lng - leg.wrap], map!.getZoom(), { animate: false })
-      }
+    async function travel(from: LngLat, to: LngLat) {
+      const draw = globe!.addLeg(from, to)
       if (reduced) {
-        draw(points.length - 1)
-        rider?.remove()
-        riderMirror?.remove()
+        draw(1)
         return
       }
-      map!.flyToBounds(L.latLngBounds(points), {
-        paddingTopLeft: [36, 96],
-        paddingBottomRight: [36, 200],
-        maxZoom: near ? 8 : 4,
-        duration: 0.8,
-      })
-      await wait(760)
+      const angle = geoDistance(from, to)
+      const along = geoInterpolate(from, to)
+      // A short hop is watched from above with both ends in view. A long one
+      // is followed: the globe turns under the traveller all the way across.
+      const follows = angle > 0.5
+      const k = follows ? Math.min(2.2, Math.max(1.25, globe!.kToFit(0.42))) : Math.min(globe!.kToFit(angle / 2, 70), globe!.kForMapZoom(8))
+      const middle = along(0.5)
+      await globe!.flyTo(follows ? from : [middle[0], middle[1]], k, 800)
       if (!alive()) return
+      const rider = travelerRef.current
+      if (rider) globe!.setRider(`<span class="rider">${rider}</span>`, from)
       const started = performance.now()
-      const duration = near ? 1200 : 2200
+      const duration = follows ? Math.min(3400, 1800 + angle * 900) : 1200
       await new Promise<void>((resolve) => {
         function frame(now: number) {
           if (!alive()) { resolve(); return }
           let t = Math.min(1, (now - started) / duration)
           t = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
-          draw(Math.max(1, Math.round(t * (points.length - 1))))
+          const at = along(t)
+          draw(t)
+          if (rider) globe!.setRider(`<span class="rider">${rider}</span>`, [at[0], at[1]])
+          if (follows) globe!.setView([at[0], at[1]], k)
           if (t < 1) requestAnimationFrame(frame)
           else resolve()
         }
         requestAnimationFrame(frame)
       })
-      rider?.remove()
-      riderMirror?.remove()
-      if (alive()) comeHome()
+      globe!.setRider(null)
     }
 
-    let cursor = L.latLng(list[0]!.lat, list[0]!.lng)
+    let cursor: LngLat = [list[0]!.lng, list[0]!.lat]
     for (let index = 0; index < list.length; index += 1) {
       if (!alive()) return
       if (index > 0) {
         setMemory(null)
-        // Always travel between real positions; the leg itself knows the short way.
-        const destination = L.latLng(list[index]!.lat, list[index]!.lng)
+        const destination: LngLat = [list[index]!.lng, list[index]!.lat]
         await travel(cursor, destination)
         cursor = destination
       }
@@ -214,8 +163,10 @@ export function useFootprint(
     if (!alive()) return
     setPlaying(false)
     setMemory(null)
-    drawDottedRoute(layer, list)
-  }, [map])
+    globe.setRoute(routeLegs(list))
+    // Step back so the whole trip can be seen at once.
+    if (!reduced) globe.fit(list.map((place): LngLat => [place.lng, place.lat]), { animate: true, maxK: globe.kForMapZoom(5), home: cursor })
+  }, [globe])
 
   const toggle = useCallback(() => {
     if (playing) stop()

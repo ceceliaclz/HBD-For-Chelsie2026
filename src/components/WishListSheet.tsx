@@ -26,7 +26,7 @@ export function WishListSheet({
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   return (
-    <Sheet open={open} onClose={onClose} eyebrow="想去的地方" title="心愿单">
+    <Sheet open={open} onClose={onClose} eyebrow="想去的地方" title="心愿单" className="classic">
       <div className="form">
         {wishes.length === 0 ? (
           <div className="empty">
