@@ -12,7 +12,9 @@ export interface FootprintMemory {
   placeId: string
   name: string
   caption: string
-  photo?: string
+  /** The stop's photos, shown one after another like a little slideshow. */
+  photos: string[]
+  index: number
   /** Set for a moment before the card goes, so it can shrink away. */
   leaving?: boolean
 }
@@ -101,7 +103,7 @@ export function useFootprint(
       // Somewhere with a line written on it is given time to be read.
       const words = spokenRef.current?.has(place.id) ? 900 : 0
       if (!photos.length) {
-        setMemory({ key: place.id, placeId: place.id, name: place.name, caption: date })
+        setMemory({ key: place.id, placeId: place.id, name: place.name, caption: date, photos: [], index: 0 })
         await wait(1500 + words)
         return
       }
@@ -109,13 +111,14 @@ export function useFootprint(
         if (!alive()) return
         const more = all.length > photos.length ? ` · 共 ${all.length} 张` : ''
         setMemory({
-          key: `${place.id}:${index}`,
+          key: place.id,
           placeId: place.id,
           name: place.name,
-          photo: photos[index],
+          photos,
+          index,
           caption: photos.length > 1 ? `${date} · ${index + 1}/${photos.length}${more}` : date,
         })
-        await wait(index === 0 ? 1900 + words : 1600)
+        await wait(index === 0 ? 2100 + words : 1900)
       }
     }
 

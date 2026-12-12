@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { Place } from '../domain/types'
 import { placeLabel } from '../geo/placeLabel'
 
@@ -56,6 +56,7 @@ export function Timeline({
   onHideRoute: () => void
   onClose: () => void
 }) {
+  const [picking, setPicking] = useState(false)
   const nodes = useMemo(() => stops.map((place) => {
     const [, , month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(place.visitedOn ?? '') ?? []
     return { place, when: month ? `${Number(month)}.${Number(day)}` : '' }
@@ -75,14 +76,40 @@ export function Timeline({
           <Record spinning={playing} />
         </button>
         {years.length > 1 ? (
-          <select
-            className="timeline__year"
-            aria-label="选择年份"
-            value={year}
-            onChange={(event) => onYear(event.target.value)}
-          >
-            {years.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          <div className="year-pick">
+            <button
+              type="button"
+              className="timeline__year"
+              aria-label={`${year} 年，换一年`}
+              aria-expanded={picking}
+              onClick={() => setPicking((on) => !on)}
+            >
+              {year}
+            </button>
+            {picking && (
+              <>
+                <button type="button" className="year-pick__veil" aria-label="收起年份" onClick={() => setPicking(false)} />
+                <ul className="year-pick__list" role="listbox" aria-label="选择年份">
+                  {[...years].reverse().map((item) => (
+                    <li key={item}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={item === year}
+                        className="year-pick__year"
+                        onClick={() => {
+                          setPicking(false)
+                          if (item !== year) onYear(item)
+                        }}
+                      >
+                        {item}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
         ) : (
           <span className="timeline__year timeline__year--only">{year}</span>
         )}

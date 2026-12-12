@@ -225,18 +225,44 @@
 .timeline__play { display: grid; width: 44px; height: 40px; place-items: center; padding: 0; border: 0; background: none; color: var(--ink); }
 .timeline__play:disabled { opacity: 0.35; }
 .timeline__year {
-  height: 22px;
-  padding: 0 12px 0 2px;
+  height: 24px;
+  padding: 0 14px 0 4px;
   border: 0;
+  border-radius: var(--wob-s);
+  outline: 0;
   color: var(--ink-soft);
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='m1 1 3.1 2.8L7 1' fill='none' stroke='%23525549' stroke-linecap='round'/%3E%3C/svg%3E") right center no-repeat;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='m1 1 3.1 2.8L7 1' fill='none' stroke='%23525549' stroke-linecap='round'/%3E%3C/svg%3E") right 2px center no-repeat;
   font: inherit;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  appearance: none;
-  -webkit-appearance: none;
+  font-size: 13px;
+  line-height: 24px;
+  -webkit-tap-highlight-color: transparent;
 }
-.timeline__year--only { padding-right: 2px; background-image: none; line-height: 22px; }
+.timeline__year:focus-visible { background-color: var(--accent-soft); }
+.timeline__year--only { padding-right: 4px; background-image: none; }
+.year-pick { position: relative; }
+.year-pick__veil { position: fixed; inset: 0; z-index: 4; border: 0; background: transparent; cursor: default; }
+.year-pick__list {
+  position: absolute;
+  z-index: 5;
+  left: -2px;
+  bottom: calc(100% + 54px);
+  display: grid;
+  gap: 4px;
+  max-height: 46vh;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  border: var(--pen);
+  border-radius: var(--wob);
+  background: var(--paper);
+  box-shadow: var(--stack), 0 12px 28px var(--card-shadow);
+  list-style: none;
+  animation: say-in 320ms var(--spring) both;
+  transform-origin: 20% 100%;
+}
+.year-pick__year { min-width: 72px; padding: 7px 14px; border: 1.2px solid transparent; border-radius: var(--wob-s); outline: 0; color: var(--ink); background: transparent; font: inherit; font-size: 16px; }
+.year-pick__year[aria-selected="true"] { border-color: var(--ink); background: var(--yellow); }
+.year-pick__year:active { transform: scale(0.94); }
 .timeline__track {
   position: relative;
   display: flex;
@@ -301,7 +327,7 @@
   left: 0;
   right: 0;
   top: calc(var(--safe-top) + 122px);
-  bottom: calc(var(--safe-bottom) + 196px);
+  bottom: calc(var(--safe-bottom) + 124px);
   display: grid;
   align-content: center;
   justify-items: center;
@@ -316,7 +342,7 @@
   animation: none;
 }
 .memory__print {
-  --side: min(76vw, 330px, calc(100dvh - 122px - 196px - 150px - var(--safe-top) - var(--safe-bottom)));
+  --side: min(80vw, 350px, calc(100dvh - 122px - 124px - 150px - var(--safe-top) - var(--safe-bottom)));
   width: max(150px, var(--side));
   margin: 0;
   padding: 10px 10px 0;
@@ -342,8 +368,11 @@
   box-shadow: none;
   rotate: none;
 }
-.memory__frame > * { grid-area: 1 / 1; animation: print-swap 420ms var(--ease-out) both; }
-.memory__frame img { width: 100%; height: 100%; object-fit: cover; }
+.memory__frame { display: block; position: relative; }
+/* The stop's photos side by side; the strip slides, like turning to the next one. */
+.memory__strip { display: flex; width: 100%; height: 100%; transition: transform 620ms cubic-bezier(0.65, 0, 0.25, 1); will-change: transform; }
+.memory__strip img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; }
+.memory__frame > .memory__blank { position: absolute; inset: 0; display: grid; place-items: center; }
 .memory__blank { color: var(--heart); font-size: 64px; }
 .memory__caption { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 2px 10px; color: var(--ink-soft); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .memory__caption b { color: var(--ink); font-size: 14px; font-weight: 400; }
@@ -472,7 +501,6 @@
   outline: none;
 }
 .map-view.globe.is-dragging { cursor: grabbing; }
-.map-view.globe:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
 .globe__canvas { position: absolute; inset: 0; display: block; }
 .globe__pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .globe__pins > .pin-anchor,
@@ -816,3 +844,56 @@
 .timeline__play { width: 50px; height: 46px; }
 .timeline__play .record { width: 40px; height: 40px; }
 .timeline__play:active .record { transform: scale(0.9); }
+
+/* ------------------------------------------------------- the paper calendar */
+.date-field { position: relative; }
+.date-field__native { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.date-field__button { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.date-field__button svg { flex: none; color: var(--ink-soft); }
+.date-field__empty { color: var(--ink-faint); }
+.date-field.is-open .date-field__button { background: var(--accent-soft); }
+.calendar { margin-top: 8px; padding: 10px 10px 8px; border: 1.4px solid var(--ink); border-radius: 14px 18px 13px 17px / 17px 13px 18px 14px; background: var(--paper-2); }
+.calendar__head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.calendar__title { padding: 6px 12px; border: 0; border-radius: 10px; outline: 0; color: var(--ink); background: transparent; font: inherit; font-size: 16px; }
+.calendar__title span { color: var(--ink-soft); font-size: 11px; }
+.calendar__nav { width: 38px; height: 38px; border: 0; border-radius: 50%; outline: 0; color: var(--ink); background: transparent; font: 22px/1 var(--plain, inherit); }
+.calendar__nav:disabled { opacity: 0.25; }
+.calendar__nav:active:not(:disabled), .calendar__title:active { background: var(--accent-soft); }
+.calendar__week, .calendar__days { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.calendar__week { margin-top: 4px; color: var(--ink-faint); font-size: 12px; }
+.calendar__week span { padding: 4px 0; }
+.calendar__day {
+  width: min(100%, 40px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1.2px solid transparent;
+  border-radius: 48% 52% 50% 46% / 50% 47% 53% 50%;
+  outline: 0;
+  color: var(--ink);
+  background: transparent;
+  font: 15px/1 var(--plain, inherit);
+  font-variant-numeric: tabular-nums;
+  transition: transform 320ms var(--spring, ease-out);
+}
+.calendar__day:disabled { color: var(--ink-faint); opacity: 0.45; }
+.calendar__day[aria-current="date"] { border: 1.2px dashed var(--ink-soft); }
+.calendar__day[aria-pressed="true"] { border: 1.4px solid var(--ink); background: var(--accent-soft); font-weight: 700; }
+.calendar__day:active:not(:disabled) { transform: scale(0.8); transition-duration: 70ms; }
+.calendar__years { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 190px; margin-top: 6px; padding: 2px; overflow-y: auto; }
+.calendar__year { padding: 8px 0; border: 1.2px solid var(--line); border-radius: 10px; outline: 0; color: var(--ink); background: var(--paper); font: 14px/1 var(--plain, inherit); }
+.calendar__year[aria-pressed="true"] { border-color: var(--ink); background: var(--accent-soft); }
+.calendar__foot { display: flex; justify-content: flex-end; gap: 14px; margin-top: 6px; }
+.calendar__link { padding: 6px 4px; border: 0; outline: 0; color: var(--ink-soft); background: transparent; font: inherit; font-size: 13px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+/* In the ink-journal pages the chosen day is a highlighter blob. */
+:not(.classic, .classic *) > .calendar .calendar__day[aria-pressed="true"],
+.date-field:not(.classic *) .calendar__day[aria-pressed="true"] { background: var(--yellow); }
+
+/* -------------------------------------- photos chosen while lighting a place */
+.shots { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
+.shots__item { position: relative; width: 74px; margin: 0; }
+.shots__item img { display: block; width: 74px; height: 74px; border: 4px solid #fff; border-bottom-width: 12px; border-radius: 2px; outline: 1px solid var(--line); object-fit: cover; box-shadow: 0 3px 8px var(--card-shadow); }
+.shots__item:nth-child(odd) { rotate: -2deg; }
+.shots__item:nth-child(even) { rotate: 1.5deg; }
+.shots__item .photos__remove { position: absolute; top: -8px; right: -8px; }
+.shots__add { display: grid; width: 74px; height: 74px; place-items: center; align-content: center; gap: 2px; border: 2px dashed var(--dash); border-radius: 12px; color: var(--ink-soft); background: var(--paper-2); font-size: 12px; cursor: pointer; }
+.shots__add:active { transform: scale(0.94); }

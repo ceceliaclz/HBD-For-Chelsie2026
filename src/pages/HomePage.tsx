@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Globe } from '../globe/Globe'
-import { IconCamera, IconHeart, IconSettings } from '../components/icons'
+import { IconHeart, IconSettings } from '../components/icons'
 import { Record, Timeline } from '../components/Timeline'
 import { datedStops } from '../lib/footprint'
-import { MapView, flatView, type MapHandle } from '../components/MapView'
+import { MapView, type MapHandle } from '../components/MapView'
 import { ProgressSheet } from '../components/ProgressSheet'
 import { flagOf, milestones } from '../domain/progress'
 import { Celebration, type Cheer } from '../ui/Celebration'
@@ -19,7 +19,6 @@ import { isVisited, isWish } from '../domain/wishes'
 import { approxPlaceFromLngLat } from '../geo/reverseApprox'
 import { countryLabel, warmSearch } from '../geo/citySearch'
 import { placeLabel } from '../geo/placeLabel'
-import { captureMemoryCard, formatCardDate, saveMemoryCard } from '../lib/captureMemoryCard'
 import { localToday, prettyDate } from '../lib/dates'
 import { earliestPhotoDate } from '../lib/exifDate'
 import { inviteLink } from '../lib/invite'
@@ -51,7 +50,6 @@ export function HomePage({ store }: { store: BookStore }) {
   const [filter, setFilter] = useState<PlaceFilter>('all')
   const [sheet, setSheet] = useState<OpenSheet>(null)
   const [map, setMap] = useState<Globe | null>(null)
-  const [capturing, setCapturing] = useState(false)
   const [cheer, setCheer] = useState<Cheer | null>(null)
   const [inviting, setInviting] = useState(false)
   const mapHandle = useRef<MapHandle>(null)
@@ -136,7 +134,7 @@ export function HomePage({ store }: { store: BookStore }) {
   async function submitPlace(
     hit: PlaceInput,
     visitor: Visitor,
-    details: { mode: PlaceFormMode; visitedOn?: string; note?: string },
+    details: { mode: PlaceFormMode; visitedOn?: string; note?: string; word?: string; photos?: File[] },
   ) {
     const key = placeKey({ placeType: hit.placeType, countryCode: hit.countryCode, name: hit.nameZh ?? hit.name })
     const before = places.find((place) => placeKey(place) === key) ?? null
@@ -151,6 +149,9 @@ export function HomePage({ store }: { store: BookStore }) {
     // A newly lit place is announced by its postcard; that needs no second notice.
     if (details.mode === 'visited') {
       if (!(before && isVisited(before))) celebrate(saved, places)
+      // What was written and chosen in the same form goes with the place.
+      if (details.word) void setWord(saved, details.word)
+      if (details.photos?.length) void addPhotos(saved, details.photos)
       return
     }
     toast(`${placeLabel(saved)} 放进心愿了 ♡`, {
@@ -240,37 +241,6 @@ export function HomePage({ store }: { store: BookStore }) {
     }
     await copyLink('链接已复制，发给 TA 吧')
   }, [book.inviteCode, copyLink, ensureShareable, inviting, me.name])
-
-  /* ------------------------------------------------------------- capture */
-  async function capture() {
-    if (!map || capturing) return
-    setCapturing(true)
-    try {
-      const blob = await captureMemoryCard({
-        map: flatView(map),
-        places,
-        profiles,
-        title: partnerJoined ? `${me.name} 和 ${partner.name} 的地图` : '我们的地图',
-        // A keepsake is always on cream paper, whatever theme the phone is in.
-        colors: {
-          paper: '#fffaf4',
-          ink: '#3c2a24',
-          muted: '#8a6a5c',
-          accent: '#e25d4a',
-          ocean: '#efe4d6',
-          land: '#f7f1e8',
-          border: '#e4cfc0',
-          photoEdge: '#ffffff',
-        },
-      })
-      const result = await saveMemoryCard(blob, `我们的地图-${formatCardDate().replaceAll('.', '')}.png`)
-      if (result === 'saved') toast('纪念卡已保存')
-    } catch {
-      toast('没截成功，再试一次？', { tone: 'warn' })
-    } finally {
-      setCapturing(false)
-    }
-  }
 
   /* ------------------------------------------------------------ sync pill */
   const [pill, setPill] = useState<'hidden' | 'offline' | 'failed' | 'back'>('hidden')
@@ -366,22 +336,6 @@ export function HomePage({ store }: { store: BookStore }) {
           </Collapse>
         </div>
         <div className="home__actions">
-          {visited.length > 0 && (
-            <button
-              type="button"
-              className="icon-btn pop-in"
-              aria-label="保存一张地图纪念卡"
-              title="保存纪念卡"
-              aria-busy={capturing}
-              disabled={capturing}
-              onClick={() => void capture()}
-            >
-              <span className={`swap-icon${capturing ? ' is-b' : ''}`}>
-                <IconCamera />
-                <span className="spinner" aria-hidden="true" />
-              </span>
-            </button>
-          )}
           <button
             type="button"
             className="icon-btn"
@@ -403,14 +357,18 @@ export function HomePage({ store }: { store: BookStore }) {
 
         {footprint.memory && (
           <section
-            className={`memory${footprint.memory.photo ? '' : ' memory--plain'}${footprint.memory.leaving ? ' is-leaving' : ''}`}
+            className={`memory${footprint.memory.photos.length ? '' : ' memory--plain'}${footprint.memory.leaving ? ' is-leaving' : ''}`}
             aria-live="polite"
           >
-            <figure className="memory__print">
+            <figure key={footprint.memory.key} className="memory__print">
               <div className="memory__frame">
-                {footprint.memory.photo
-                  ? <img key={footprint.memory.key} src={footprint.memory.photo} alt="" />
-                  : <span key={footprint.memory.key} className="memory__blank" aria-hidden="true">♡</span>}
+                {footprint.memory.photos.length > 0 ? (
+                  <div className="memory__strip" style={{ transform: `translate3d(${-footprint.memory.index * 100}%, 0, 0)` }}>
+                    {footprint.memory.photos.map((photo, index) => (
+                      <img key={`${index}-${photo.slice(-24)}`} src={photo} alt="" />
+                    ))}
+                  </div>
+                ) : <span className="memory__blank" aria-hidden="true">♡</span>}
               </div>
               <figcaption className="memory__caption">
                 <b>{footprint.memory.name}</b>
@@ -472,6 +430,7 @@ export function HomePage({ store }: { store: BookStore }) {
           />
         )}
 
+        <Collapse open={!timelineShown}>
         <section className="dock" aria-label="筛选与点亮">
           <Collapse open={showFilters}>
             <div className="chips" role="group" aria-label="看谁的足迹">
@@ -511,6 +470,7 @@ export function HomePage({ store }: { store: BookStore }) {
             </button>
           </div>
         </section>
+        </Collapse>
       </div>
 
       <PlaceFormSheet

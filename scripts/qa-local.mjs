@@ -253,9 +253,7 @@ await bad.getByRole('button',{name:/用邀请链接加入/}).click(); await bad.
 await bad.getByPlaceholder('粘贴链接').fill('快来 '+URL+'?join='+mine.invite_code); await bad.waitForTimeout(1200)
 ok('粘贴链接后直接认出并前往（座位已满→认领）', (await bad.evaluate(()=>document.body.innerText)).includes('你是哪一位'))
 // capture card
-const dl=solo.waitForEvent('download',{timeout:15000}).catch(()=>null)
-await solo.getByRole('button',{name:'保存一张地图纪念卡'}).click()
-const file=await dl; ok('纪念卡可以保存', !!file, file?file.suggestedFilename():'')
+ok('截图按钮已经拿掉', (await solo.getByRole('button',{name:'保存一张地图纪念卡'}).count())===0)
 // footprint playback + interrupt
 if (PRIVATE) {
   // one line from each of the two people
@@ -274,9 +272,36 @@ ok('足迹平时收成一张小唱片', (await rabbit.locator('.record-btn').cou
 await rabbit.locator('.record-btn').click(); await rabbit.waitForTimeout(1500)
 ok('点唱片就展开时间线并开始播放', (await rabbit.locator('.timeline__stop').count())>=2 && (await rabbit.locator('.timeline.is-playing').count())===1, String(await rabbit.locator('.timeline__stop').count()))
 ok('回放中显示记忆卡', await rabbit.locator('.memory').isVisible())
+ok('回放时收起底部两个按钮', !(await rabbit.getByRole('button',{name:'点亮新地方'}).isVisible()))
 await rabbit.mouse.click(200,300); await rabbit.waitForTimeout(400)
 ok('地球画出来了', await rabbit.locator('.globe__canvas').evaluate((c)=>{const x=c.getContext('2d').getImageData(Math.round(c.width/2),Math.round(c.height*0.45),1,1).data; return x[3]>0}))
 ok('碰一下地图就停下', (await rabbit.locator('.memory').count())===0 && (await rabbit.locator('.timeline.is-playing').count())===0)
+await rabbit.locator('.timeline__hide').click(); await rabbit.waitForTimeout(600)
+ok('收起足迹后按钮回来', await rabbit.getByRole('button',{name:'点亮新地方'}).isVisible() && (await rabbit.locator('.record-btn').count())===1)
+// one form: place + a line + a photo
+await rabbit.getByRole('button',{name:'点亮新地方'}).click(); await rabbit.waitForTimeout(400)
+await rabbit.getByLabel('搜城市或国家').fill('首尔'); await rabbit.waitForTimeout(300)
+await rabbit.locator('.result').first().click(); await rabbit.waitForTimeout(400)
+ok('选中后回填到搜索框，结果收起', (await rabbit.getByLabel('搜城市或国家').inputValue()).includes('首尔') && !(await rabbit.locator('.result').first().isVisible().catch(()=>false)), await rabbit.getByLabel('搜城市或国家').inputValue())
+await rabbit.getByPlaceholder('想对这里说点什么…').fill('炸鸡配啤酒')
+await rabbit.locator('.shots__add input[type=file]').setInputFiles([{name:'s.jpg',mimeType:'image/jpeg',buffer:Buffer.from(realJpeg)}]); await rabbit.waitForTimeout(300)
+ok('表单里能看到选好的照片', (await rabbit.locator('.shots__item').count())===1)
+await rabbit.locator('.calendar').count(); await rabbit.locator('.sheet-layer.is-open .date-field__button').click(); await rabbit.waitForTimeout(400)
+await rabbit.locator('.calendar__day:not(:disabled)').first().click(); await rabbit.waitForTimeout(300)
+ok('日历选了日期', /年\d+月1日/.test(await rabbit.locator('.sheet-layer.is-open .date-field__button').innerText()), await rabbit.locator('.sheet-layer.is-open .date-field__button').innerText())
+await rabbit.locator('.sheet-layer.is-open .btn--primary').click(); await rabbit.waitForTimeout(2500)
+await rabbit.locator('.pin__name',{hasText:'首尔'}).dispatchEvent('click'); await rabbit.waitForSelector('.says'); await rabbit.waitForTimeout(500)
+ok('一步点亮：话和照片都跟着地点存好了', (await rabbit.locator('.say--mine input').inputValue())==='炸鸡配啤酒' && (await rabbit.locator('.photos__item').count())===1, (await rabbit.locator('.say--mine input').inputValue())+' / '+(await rabbit.locator('.photos__item').count()))
+await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(500)
+// a short screen (keyboard up): the field being typed in is brought into view
+await rabbit.setViewportSize({width:390,height:430}); await rabbit.waitForTimeout(300)
+await rabbit.getByRole('button',{name:/心愿单/}).click(); await rabbit.waitForTimeout(500)
+await rabbit.getByRole('button',{name:/添加想去的地方/}).click(); await rabbit.waitForTimeout(600)
+await rabbit.getByLabel('搜城市或国家').fill('悉尼'); await rabbit.waitForTimeout(300); await rabbit.locator('.result').first().click(); await rabbit.waitForTimeout(300)
+await rabbit.getByPlaceholder('一句话就好').focus(); await rabbit.waitForTimeout(1100)
+ok('小屏幕上输入框会滚到看得见的地方', await rabbit.getByPlaceholder('一句话就好').evaluate((el)=>{const b=el.getBoundingClientRect(); const f=el.closest('.sheet__body').getBoundingClientRect(); return b.top>=f.top && b.bottom<=Math.min(f.bottom, window.innerHeight)}))
+await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(400); await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(400)
+await rabbit.setViewportSize({width:390,height:844}); await rabbit.waitForTimeout(300)
 if (!PRIVATE) {
 // strict cloud (no tombstones)
 await cfg({strictStatus:true})

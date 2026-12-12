@@ -560,6 +560,11 @@ async function syncWords(input: {
     }
     if (entry.rabbit || entry.dog) words[row.id] = entry
   }
+  // A line written on a place the cloud has not met yet (it was lit a moment
+  // ago) is still this phone's to show; it goes up once the place has.
+  for (const [placeId, text] of Object.entries(stillPending)) {
+    if (!known.has(placeId) && text) words[placeId] = { [role]: text }
+  }
   await setMeta(wordsKey(bookId), words)
   return words
 }

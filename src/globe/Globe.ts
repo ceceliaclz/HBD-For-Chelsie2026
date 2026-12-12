@@ -607,10 +607,11 @@ export class Globe {
     this.canvas.style.height = `${this.height}px`
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     const { top, bottom } = this.chrome()
-    const room = Math.max(160, this.height - top - bottom)
+    // The globe sits in the middle of the screen, as large as leaves the
+    // header and the buttons clear.
     this.cx = this.width / 2
-    this.cy = top + room / 2
-    this.baseRadius = Math.max(90, Math.min(this.width / 2 - 14, room / 2 - 4))
+    this.cy = this.height / 2
+    this.baseRadius = Math.max(90, Math.min(this.width / 2 - 14, this.height / 2 - Math.max(top, bottom) - 4))
     this.syncProjection()
     this.invalidate()
   }

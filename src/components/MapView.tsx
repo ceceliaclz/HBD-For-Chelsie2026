@@ -432,7 +432,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     const globe = new Globe(container, readColors(container), () => {
       const padding = placesBoundsPadding()
       const wide = window.innerWidth >= 720
-      return { top: padding.top - (wide ? 60 : 4), bottom: wide ? 176 : 196 }
+      return { top: padding.top - (wide ? 60 : 4), bottom: wide ? 150 : 140 }
     })
     globeRef.current = globe
     globe.setLand(splitLand([], 'all').plain, [])

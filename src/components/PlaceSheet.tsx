@@ -7,6 +7,7 @@ import { placeLabel } from '../geo/placeLabel'
 import { localToday } from '../lib/dates'
 import { Collapse } from '../ui/Collapse'
 import { Segmented } from '../ui/Segmented'
+import { DateField } from '../ui/DateField'
 import { Sheet } from '../ui/Sheet'
 import { IconClose, IconPlus } from './icons'
 import { visitorOptions } from './visitorOptions'
@@ -134,16 +135,10 @@ export function PlaceSheet({
             {place.wishNote?.trim() && (
               <p className="place-sheet__note">“{place.wishNote.trim()}”</p>
             )}
-            <label className="form__group">
+            <div className="form__group">
               <span className="form__label">哪天去的</span>
-              <input
-                className="field"
-                type="date"
-                value={place.visitedOn ?? ''}
-                max={localToday()}
-                onChange={(event) => onVisitedOn(event.target.value)}
-              />
-            </label>
+              <DateField label="哪天去的" value={place.visitedOn ?? ''} max={localToday()} onChange={onVisitedOn} />
+            </div>
             <div className="form__group">
               <span className="form__label">
                 照片{photos.length > 0 ? ` · ${photos.length} 张` : ''}
