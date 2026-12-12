@@ -4,6 +4,7 @@ import type { Place, PlaceFilter } from '../domain/types'
 import { prettyDate } from '../lib/dates'
 import type { Globe, LngLat } from '../globe/Globe'
 import { datedStops, routeLegs } from '../lib/footprint'
+import { carHtml } from '../ui/Car'
 import { prefersReducedMotion } from '../ui/motion'
 
 export interface FootprintMemory {
@@ -31,7 +32,7 @@ export function useFootprint(
   globe: Globe | null,
   places: Place[],
   filter: PlaceFilter,
-  options: { year?: string; traveler?: string; spoken?: Set<string> } = {},
+  options: { year?: string; riders?: string[]; spoken?: Set<string> } = {},
 ) {
   const [shown, setShown] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -39,8 +40,8 @@ export function useFootprint(
   const token = useRef(0)
   const stops = datedStops(places, filter)
     .filter((place) => !options.year || (place.visitedOn ?? '').startsWith(options.year))
-  const travelerRef = useRef(options.traveler ?? '')
-  travelerRef.current = options.traveler ?? ''
+  const ridersRef = useRef(options.riders ?? [])
+  ridersRef.current = options.riders ?? []
   const spokenRef = useRef(options.spoken)
   spokenRef.current = options.spoken
   const available = stops.length >= 2
@@ -133,8 +134,29 @@ export function useFootprint(
       const middle = along(0.5)
       await globe!.flyTo(follows ? from : [middle[0], middle[1]], k, 800)
       if (!alive()) return
-      const rider = travelerRef.current
-      if (rider) globe!.setRider(`<span class="rider">${rider}</span>`, from)
+      const riders = ridersRef.current
+      // The car faces the way it is going, as seen on the screen.
+      let facing: 'left' | 'right' = 'right'
+      let lastX = globe!.project(from).x
+      const ride = (at: LngLat) => {
+        if (!riders.length) return
+        const x = globe!.project(at).x
+        if (!follows && Math.abs(x - lastX) > 0.6) {
+          const next = x < lastX ? 'left' : 'right'
+          if (next !== facing) {
+            facing = next
+            globe!.setRider(null)
+          }
+          lastX = x
+        }
+        globe!.setRider(carHtml(riders, facing), at)
+      }
+      {
+        // Look a little ahead to see which way it sets off.
+        const ahead = along(0.08)
+        facing = globe!.project([ahead[0], ahead[1]]).x < lastX ? 'left' : 'right'
+      }
+      ride(from)
       const started = performance.now()
       const duration = follows ? Math.min(3400, 1800 + angle * 900) : 1200
       await new Promise<void>((resolve) => {
@@ -144,8 +166,8 @@ export function useFootprint(
           t = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
           const at = along(t)
           draw(t)
-          if (rider) globe!.setRider(`<span class="rider">${rider}</span>`, [at[0], at[1]])
           if (follows) globe!.setView([at[0], at[1]], k)
+          ride([at[0], at[1]])
           if (t < 1) requestAnimationFrame(frame)
           else resolve()
         }

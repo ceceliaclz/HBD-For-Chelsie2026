@@ -2,15 +2,16 @@ import { useMemo } from 'react'
 import { COUNTRY_TOTAL, computeProgress, flagOf } from '../domain/progress'
 import type { Place } from '../domain/types'
 import { placeLabel } from '../geo/placeLabel'
+import { Car } from '../ui/Car'
 import { Sheet } from '../ui/Sheet'
 
-function Bar({ value, from = 0, to, runner }: { value: number; from?: number; to: number; runner: string }) {
+function Bar({ value, from = 0, to, riders }: { value: number; from?: number; to: number; riders: string[] }) {
   const share = Math.max(0, Math.min(1, (value - from) / Math.max(1, to - from)))
   return (
     <div className="bar" role="progressbar" aria-valuemin={from} aria-valuemax={to} aria-valuenow={value}>
       {/* Never quite empty: one lit place already shows. */}
       <div className="bar__fill" style={{ width: `${Math.max(value > from ? 6 : 0, share * 100)}%` }}>
-        <span className="bar__runner" aria-hidden="true">{runner}</span>
+        <span className="bar__runner"><Car riders={riders} /></span>
       </div>
     </div>
   )
@@ -22,15 +23,15 @@ function Bar({ value, from = 0, to, runner }: { value: number; from?: number; to
 export function ProgressSheet({
   open,
   places,
-  runner,
+  riders,
   countryName,
   onClose,
   onPlace,
 }: {
   open: boolean
   places: Place[]
-  /** The little figure that runs along the bars. */
-  runner: string
+  /** Who rides the little car along the bars. */
+  riders: string[]
   countryName: (code: string) => string
   onClose: () => void
   onPlace: (place: Place) => void
@@ -65,7 +66,7 @@ export function ProgressSheet({
 
       <section className="progress__block">
         <h3 className="progress__head"><span>国家</span><b>{progress.countries.length}<i>/{COUNTRY_TOTAL}</i></b></h3>
-        <Bar value={progress.countries.length} to={COUNTRY_TOTAL} runner={runner} />
+        <Bar value={progress.countries.length} to={COUNTRY_TOTAL} riders={riders} />
         {progress.countries.length > 0 && (
           <ul className="stickers">
             {progress.countries.map((code, index) => (
@@ -79,7 +80,7 @@ export function ProgressSheet({
 
       <section className="progress__block">
         <h3 className="progress__head"><span>城市</span><b>{progress.cities.length}<i>/{progress.cityGoal}</i></b></h3>
-        <Bar value={progress.cities.length} from={progress.cityFrom} to={progress.cityGoal} runner={runner} />
+        <Bar value={progress.cities.length} from={progress.cityFrom} to={progress.cityGoal} riders={riders} />
         <p className="progress__note">
           {progress.cities.length === 0 ? `第一个小目标：${progress.cityGoal} 座城` : `再点亮 ${left} 座，就到 ${progress.cityGoal} 城啦`}
         </p>

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Globe } from '../globe/Globe'
 import { IconCamera, IconHeart, IconSettings } from '../components/icons'
-import { Timeline } from '../components/Timeline'
+import { Record, Timeline } from '../components/Timeline'
 import { datedStops } from '../lib/footprint'
 import { MapView, flatView, type MapHandle } from '../components/MapView'
 import { ProgressSheet } from '../components/ProgressSheet'
-import { milestones } from '../domain/progress'
+import { flagOf, milestones } from '../domain/progress'
 import { Celebration, type Cheer } from '../ui/Celebration'
 import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
 import { PlaceSheet } from '../components/PlaceSheet'
@@ -20,7 +20,7 @@ import { approxPlaceFromLngLat } from '../geo/reverseApprox'
 import { countryLabel, warmSearch } from '../geo/citySearch'
 import { placeLabel } from '../geo/placeLabel'
 import { captureMemoryCard, formatCardDate, saveMemoryCard } from '../lib/captureMemoryCard'
-import { localToday } from '../lib/dates'
+import { localToday, prettyDate } from '../lib/dates'
 import { earliestPhotoDate } from '../lib/exifDate'
 import { inviteLink } from '../lib/invite'
 import { filesToPhotoUrls } from '../lib/photos'
@@ -65,11 +65,15 @@ export function HomePage({ store }: { store: BookStore }) {
   // The newest year unless another was chosen (and still exists).
   const year = pickedYear && years.includes(pickedYear) ? pickedYear : years[years.length - 1] ?? ''
   const spoken = useMemo(() => new Set(Object.keys(words).filter((id) => words[id]?.rabbit || words[id]?.dog)), [words])
+  const riders = useMemo(() => (partnerJoined ? [me.emoji, partner.emoji] : [me.emoji]), [me.emoji, partner.emoji, partnerJoined])
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const footprint = useFootprint(map, places, filter, {
     year,
     spoken,
-    traveler: partnerJoined ? `${me.emoji}${partner.emoji}` : me.emoji,
+    riders,
   })
+  // The timeline is put away like a record in its sleeve; playing brings it out.
+  const timelineShown = timelineOpen || footprint.playing || footprint.shown
 
 
   useEffect(() => { warmSearch() }, [])
@@ -122,6 +126,9 @@ export function HomePage({ store }: { store: BookStore }) {
       title: placeLabel(place),
       lines,
       emoji: made.continent ? '🌏' : made.country ? '🎉' : '✨',
+      stamp: flagOf(place.countryCode),
+      to: partnerJoined ? `${me.name} & ${partner.name}` : me.name,
+      date: prettyDate(place.visitedOn ?? localToday()),
     })
   }
 
@@ -141,8 +148,12 @@ export function HomePage({ store }: { store: BookStore }) {
       note: details.note,
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(saved))
-    if (details.mode === 'visited' && !(before && isVisited(before))) celebrate(saved, places)
-    toast(details.mode === 'wish' ? `${placeLabel(saved)} 放进心愿了 ♡` : `${placeLabel(saved)} 亮起来了 ✨`, {
+    // A newly lit place is announced by its postcard; that needs no second notice.
+    if (details.mode === 'visited') {
+      if (!(before && isVisited(before))) celebrate(saved, places)
+      return
+    }
+    toast(`${placeLabel(saved)} 放进心愿了 ♡`, {
       action: '撤销',
       onAction: () => {
         if (before) void restorePlace(before)
@@ -184,14 +195,13 @@ export function HomePage({ store }: { store: BookStore }) {
   }
 
   async function makeVisited(place: Place) {
-    const before = await editPlace(place, (current) => {
+    await editPlace(place, (current) => {
       const next = { ...current }
       delete next.status
       return next
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(place))
     celebrate(place, places)
-    undoable(`${placeLabel(place)} 亮起来了 ✨`, before)
   }
 
   /* -------------------------------------------------------------- invite */
@@ -418,7 +428,21 @@ export function HomePage({ store }: { store: BookStore }) {
           </section>
         )}
 
-        {footprint.stops.length > 0 && (
+        {footprint.stops.length > 0 && !timelineShown && (
+          <button
+            type="button"
+            className="record-btn"
+            aria-label={footprint.available ? `播放 ${year} 年的足迹` : '看看足迹'}
+            onClick={() => {
+              setTimelineOpen(true)
+              if (footprint.available) void footprint.play()
+            }}
+          >
+            <Record spinning={false} label={year.slice(2)} />
+            <span>足迹</span>
+          </button>
+        )}
+        {footprint.stops.length > 0 && timelineShown && (
           <Timeline
             stops={footprint.stops}
             years={years}
@@ -440,7 +464,11 @@ export function HomePage({ store }: { store: BookStore }) {
               mapHandle.current?.focusPlace(place)
               setSheet({ kind: 'place', id: place.id })
             }}
-            onHideRoute={footprint.hide}
+            onHideRoute={() => {
+              footprint.hide()
+              setTimelineOpen(false)
+            }}
+            onClose={() => setTimelineOpen(false)}
           />
         )}
 
@@ -502,7 +530,7 @@ export function HomePage({ store }: { store: BookStore }) {
       <ProgressSheet
         open={sheet?.kind === 'progress'}
         places={places}
-        runner={me.emoji}
+        riders={riders}
         countryName={(code) => countryLabel(code)}
         onClose={() => setSheet(null)}
         onPlace={(place) => {

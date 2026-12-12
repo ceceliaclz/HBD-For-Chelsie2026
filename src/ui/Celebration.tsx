@@ -8,6 +8,12 @@ export interface Cheer {
   /** Small lines under it: 第 13 城, 新国家…  */
   lines: string[]
   emoji: string
+  /** For the stamp in the corner: the country's flag. */
+  stamp: string
+  /** Who the card is addressed to. */
+  to: string
+  /** The date on the postmark. */
+  date: string
 }
 
 const COLORS = ['#f6df78', '#e8766a', '#6fb0bd', '#e58fa2', '#c6dbdc', '#35362c']
@@ -134,11 +140,20 @@ export function Celebration({ cheer }: { cheer: Cheer | null }) {
   return (
     <div className="cheer" aria-hidden="true">
       <canvas ref={canvasRef} className="cheer__bits" />
-      <div key={shown.id} className="cheer__stamp">
-        <span className="cheer__emoji">{shown.emoji}</span>
-        <b>{shown.title}</b>
-        <span className="cheer__word">点亮啦！</span>
-        {shown.lines.map((line) => <i key={line}>{line}</i>)}
+      <div key={shown.id} className="postcard">
+        <div className="postcard__face">
+          <div className="postcard__left">
+            <span className="postcard__emoji">{shown.emoji}</span>
+            <span className="postcard__hello">点亮啦！</span>
+            <b className="postcard__place">{shown.title}</b>
+          </div>
+          <div className="postcard__right">
+            <span className="postcard__stamp">{shown.stamp}</span>
+            <span className="postcard__mark"><i>{shown.date}</i></span>
+            <p className="postcard__to">To：{shown.to}</p>
+            {shown.lines.map((line) => <p key={line} className="postcard__line">{line}</p>)}
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -6,6 +6,28 @@ import { placeLabel } from '../geo/placeLabel'
  * The trip, laid out along a pencil line: a play button, then every dated
  * place of the chosen year in order. Tap a stop to go there.
  */
+/** A little vinyl record: it turns while the trip plays. */
+export function Record({ spinning, label }: { spinning: boolean; label?: string }) {
+  return (
+    <span className={`record${spinning ? ' is-spinning' : ''}`} aria-hidden="true">
+      <svg className="record__disc" viewBox="0 0 48 48">
+        <circle className="record__vinyl" cx="24" cy="24" r="22.5" />
+        <circle className="record__groove" cx="24" cy="24" r="18.5" />
+        <circle className="record__groove" cx="24" cy="24" r="15" />
+        <path className="record__shine" d="M9.5 15.5A17 17 0 0 1 17 8.600M38.5 32.500A17 17 0 0 1 31 39.4" />
+        <circle className="record__label" cx="24" cy="24" r="9.5" />
+        <circle className="record__hole" cx="24" cy="24" r="1.6" />
+      </svg>
+      {label && <span className="record__year">{label}</span>}
+      <svg className="record__arm" viewBox="0 0 20 34">
+        <circle cx="14" cy="5" r="3.2" />
+        <path d="M14 5 12.5 20 6 28.5" />
+        <path className="record__head" d="M3.5 26 8.5 30.5" />
+      </svg>
+    </span>
+  )
+}
+
 export function Timeline({
   stops,
   years,
@@ -18,6 +40,7 @@ export function Timeline({
   onPlay,
   onPick,
   onHideRoute,
+  onClose,
 }: {
   /** Dated places of the chosen year, oldest first. */
   stops: Place[]
@@ -31,6 +54,7 @@ export function Timeline({
   onPlay: () => void
   onPick: (place: Place) => void
   onHideRoute: () => void
+  onClose: () => void
 }) {
   const nodes = useMemo(() => stops.map((place) => {
     const [, , month, day] = /^(\d{4})-(\d{2})-(\d{2})/.exec(place.visitedOn ?? '') ?? []
@@ -48,12 +72,7 @@ export function Timeline({
           disabled={!canPlay}
           onClick={onPlay}
         >
-          <svg viewBox="0 0 26 26" aria-hidden="true">
-            <path className="timeline__ring" d="M15.6 2.9C9.9 1.2 3.8 5.2 2.8 11.3 1.5 17.2 5.7 22.8 11.6 23.3 17.4 24.2 22.9 20.2 23.3 14.1 24 8.5 20.5 3.7 15 3.1" />
-            {playing
-              ? <path d="M10.1 8.200Q10.4 12.6 9.9 17.700M15.9 8.5 15.6 17.4" />
-              : <path d="M10.2 7.900Q14 10 18.2 12.700L10 18Q10.5 13.4 10.2 7.900Z" />}
-          </svg>
+          <Record spinning={playing} />
         </button>
         {years.length > 1 ? (
           <select
@@ -84,8 +103,10 @@ export function Timeline({
           </li>
         ))}
       </ol>
-      {routeShown && !playing && (
-        <button type="button" className="timeline__hide" onClick={onHideRoute}>收起路线</button>
+      {!playing && (
+        <button type="button" className="timeline__hide" onClick={routeShown ? onHideRoute : onClose}>
+          {routeShown ? '收起路线' : '收起'}
+        </button>
       )}
     </nav>
   )

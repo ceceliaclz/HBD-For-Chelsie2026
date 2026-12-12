@@ -223,11 +223,7 @@
 }
 .timeline__lead { display: grid; justify-items: center; flex: none; width: 52px; }
 .timeline__play { display: grid; width: 44px; height: 40px; place-items: center; padding: 0; border: 0; background: none; color: var(--ink); }
-.timeline__play svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--t-base) var(--ease-pop); }
-.timeline__play:active svg { transform: scale(0.9); transition-duration: var(--t-press); }
 .timeline__play:disabled { opacity: 0.35; }
-.timeline__ring { fill: var(--paper); }
-.timeline__play[aria-pressed="true"] .timeline__ring { fill: var(--yellow); }
 .timeline__year {
   height: 22px;
   padding: 0 12px 0 2px;
@@ -522,22 +518,29 @@
 .pin--photo .pin__say { top: 2px; margin-left: 22px; }
 
 .rider-anchor { background: none; border: 0; }
-.rider {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: inline-flex;
-  padding: 3px 7px;
-  border: var(--pen);
-  border-radius: 14px 14px 14px 3px;
-  background: var(--paper);
-  box-shadow: var(--stack);
-  font-size: 17px;
-  line-height: 1.1;
-  white-space: nowrap;
-  transform: translate(4px, calc(-100% - 6px));
-  animation: bob 0.9s ease-in-out infinite alternate;
-}
+.rider-anchor .car { position: absolute; left: 0; top: 0; translate: -50% -86%; scale: 1.2; transform-origin: 50% 100%; }
+
+/* ---------------------------------------------------------------- the car */
+.car-slot { display: inline-block; line-height: 0; }
+.car { position: relative; display: inline-block; width: 58px; height: 46px; line-height: 0; animation: car-bump 420ms ease-in-out infinite alternate; }
+.car__body { position: absolute; left: 0; bottom: 0; width: 58px; height: 31px; overflow: visible; }
+.car--left .car__body { scale: -1 1; }
+.car__shell { fill: var(--heart); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.car__glass { fill: #fff; fill-opacity: 0.72; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+.car__line { fill: none; stroke: var(--yellow); stroke-width: 2.6; stroke-linecap: round; }
+.car__wheel { transform-box: fill-box; transform-origin: center; animation: spin 620ms linear infinite; }
+.car--left .car__wheel { animation-direction: reverse; }
+.car__wheel circle { fill: var(--ink); stroke: var(--paper); stroke-width: 1.2; }
+.car__wheel path { fill: none; stroke: var(--paper); stroke-width: 1.3; stroke-linecap: round; }
+/* Two heads poking out of the roof. */
+.car__riders { position: absolute; left: 0; right: 0; bottom: 21px; display: flex; justify-content: center; gap: 0; font-size: 19px; line-height: 1; }
+.car__riders span { display: inline-block; animation: head-bob 420ms ease-in-out infinite alternate; }
+.car__riders span:nth-child(2) { animation-delay: -210ms; margin-left: -2px; }
+.car__riders span:only-child { font-size: 21px; }
+@keyframes car-bump { from { translate: var(--car-shift, -50% -86%); } to { translate: var(--car-lift, -50% -90%); } }
+@keyframes head-bob { from { translate: 0 1px; rotate: -5deg; } to { translate: 0 -2px; rotate: 5deg; } }
+.car-slot .car { --car-shift: 0 0; --car-lift: 0 -2px; }
+
 .press-ring { border: 2px solid var(--ink); background: color-mix(in srgb, var(--yellow) 45%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -607,7 +610,7 @@
 .ring__count { color: var(--ink-faint); font: 11px/1.2 var(--plain); white-space: nowrap; }
 @keyframes ring-in { from { opacity: 0; transform: scale(0.4); } }
 
-.bar { position: relative; height: 18px; margin: 6px 14px 2px 0; border: var(--pen); border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px; background: var(--paper-2); }
+.bar { position: relative; height: 18px; margin: 26px 26px 6px 0; border: var(--pen); border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px; background: var(--paper-2); }
 .bar__fill {
   position: relative;
   height: 100%;
@@ -618,7 +621,7 @@
   animation: bar-grow 900ms var(--spring) both;
   animation-delay: 200ms;
 }
-.bar__runner { position: absolute; right: -15px; top: 50%; font-size: 24px; line-height: 1; translate: 0 -58%; animation: runner 700ms ease-in-out infinite alternate; }
+.bar__runner { position: absolute; right: -30px; bottom: -6px; line-height: 0; scale: 0.82; transform-origin: 50% 100%; }
 @keyframes bar-grow { from { transform: scaleX(0.02); } }
 @keyframes runner { from { rotate: -8deg; } to { rotate: 8deg; translate: 0 -68%; } }
 
@@ -643,29 +646,75 @@
 /* ------------------------------------------------------- the little party */
 .cheer { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; }
 .cheer__bits { position: absolute; inset: 0; width: 100%; height: 100%; }
-.cheer__stamp {
+.postcard {
   position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 190px;
-  max-width: 78vw;
-  margin-bottom: 12vh;
-  padding: 16px 26px 18px;
-  border: 2px solid var(--ink);
-  border-radius: 26px 30px 24px 29px / 29px 24px 30px 26px;
-  background: var(--yellow);
-  box-shadow: 0 6px 0 -2px var(--paper), 0 6px 0 0 var(--ink), 0 18px 40px rgba(51, 46, 33, 0.2);
-  text-align: center;
+  width: min(86vw, 350px);
+  margin-bottom: 10vh;
+  padding: 9px;
+  border-radius: 6px;
+  /* the striped edge of an airmail letter */
+  background: repeating-linear-gradient(135deg, var(--heart) 0 12px, #fff 12px 24px, var(--dog) 24px 36px, #fff 36px 48px);
+  box-shadow: 0 0 0 1.5px var(--ink), 0 18px 44px rgba(51, 46, 33, 0.28), 0 3px 0 1px rgba(51, 46, 33, 0.12);
   rotate: -3deg;
-  animation: cheer-pop 2300ms var(--ease-out) both;
+  animation: cheer-pop 2600ms var(--ease-out) both;
 }
-.cheer__emoji { font-size: 40px; line-height: 1.1; animation: cheer-wiggle 520ms ease-in-out 3 alternate; }
-.cheer__stamp b { font-size: 26px; font-weight: 400; line-height: 1.25; }
-.cheer__word { font-size: 17px; }
-.cheer__stamp i { margin-top: 5px; padding: 2px 10px; border: 1.2px solid var(--ink); border-radius: var(--wob-s); background: var(--paper); font-size: 13px; font-style: normal; }
+.postcard__face {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  min-height: 176px;
+  border: 1.2px solid var(--ink);
+  border-radius: 2px;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(246, 223, 120, 0.5) 0 34px, transparent 35px),
+    #fffdf6;
+  color: var(--ink);
+}
+.postcard__left { display: grid; align-content: center; justify-items: center; gap: 2px; padding: 12px 8px; text-align: center; border-right: 1.2px dashed var(--ink-faint); }
+.postcard__emoji { font-size: 44px; line-height: 1.1; animation: cheer-wiggle 520ms ease-in-out 3 alternate; }
+.postcard__hello { padding: 0 6px; font-size: 15px; background: linear-gradient(transparent 55%, var(--yellow) 55%); }
+.postcard__place { max-width: 100%; overflow: hidden; font-size: 25px; font-weight: 400; line-height: 1.25; text-overflow: ellipsis; }
+.postcard__right { position: relative; display: grid; align-content: end; gap: 7px; padding: 62px 12px 14px; }
+.postcard__stamp {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 42px;
+  height: 50px;
+  place-items: center;
+  /* a perforated edge */
+  background:
+    radial-gradient(circle at 0 0, transparent 0 3px, #fff 3.5px) 0 0 / 8.4px 8.3px,
+    #fff;
+  -webkit-mask: radial-gradient(circle 3px at 50% 50%, transparent 98%, #000) -4.2px -4.15px / 8.4px 8.3px;
+  mask: radial-gradient(circle 3px at 50% 50%, transparent 98%, #000) -4.2px -4.15px / 8.4px 8.3px;
+  background: var(--yellow);
+  font-size: 24px;
+  line-height: 1;
+  rotate: 4deg;
+}
+.postcard__mark {
+  position: absolute;
+  top: 16px;
+  right: 40px;
+  display: grid;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border: 1.4px solid var(--ink-soft);
+  border-radius: 50%;
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -5px;
+  color: var(--ink-soft);
+  opacity: 0.75;
+  rotate: -14deg;
+}
+.postcard__mark::after { content: ""; position: absolute; left: 100%; top: 50%; width: 22px; height: 9px; translate: 0 -50%; border-block: 1.2px solid var(--ink-soft); background: linear-gradient(var(--ink-soft), var(--ink-soft)) center / 100% 1.2px no-repeat; }
+.postcard__mark i { font: 9px/1.1 var(--plain); font-style: normal; text-align: center; max-width: 40px; }
+.postcard__to, .postcard__line { margin: 0; padding-bottom: 3px; border-bottom: 1.1px solid var(--ink-faint); font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.postcard__to { color: var(--ink-soft); font-size: 12px; }
 @keyframes cheer-pop {
-  0% { opacity: 0; transform: scale(0.2) rotate(-14deg); }
+  0% { opacity: 0; transform: translateY(60vh) scale(0.5) rotate(-24deg); }
   9% { opacity: 1; transform: scale(1.18) rotate(4deg); }
   15% { transform: scale(0.93) rotate(-2deg); }
   21% { transform: scale(1.05) rotate(1deg); }
@@ -677,7 +726,7 @@
 /* -------------------------------------------------------------- duang */
 /* Pressed things squash; let go and they spring back past where they were. */
 .btn:not(.classic, .classic *), .icon-btn:not(.classic, .classic *), .chip:not(.classic, .classic *),
-.tally, .timeline__play svg, .sticker--city, .party__face, .timeline__stop {
+.tally, .timeline__play .record, .sticker--city, .party__face, .timeline__stop {
   transition: transform var(--t-spring) var(--spring), background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
 }
 .btn:active:not(:disabled):not(.classic, .classic *) { transform: scale(1.04, 0.9) translateY(3px); transition-duration: 70ms, var(--t-fast), var(--t-fast); }
@@ -718,7 +767,52 @@
 .timeline__when, .timeline__year, .pin__date, .field, .say input, .form__label, .loading-line, .card__link { font-family: var(--plain); }
 
 @media (prefers-reduced-motion: reduce) {
-  .memory__print, .memory__say, .ring, .stickers > li, .bar__fill, .bar__runner, .cheer__emoji, .party__face, .pin--enter, .pin--hop, .say, .timeline, .photos__item img { animation: none !important; }
-  .cheer__stamp { animation: fade-in 200ms linear both !important; }
+  .memory__print, .memory__say, .ring, .stickers > li, .bar__fill, .bar__runner, .postcard__emoji, .car, .car__wheel, .car__riders span, .record__disc, .party__face, .pin--enter, .pin--hop, .say, .timeline, .photos__item img { animation: none !important; }
+  .postcard { animation: fade-in 200ms linear both !important; }
   .btn, .icon-btn, .chip, .tally, .pin { transition-duration: 0ms !important; }
 }
+
+/* ------------------------------------------------- the footprint record */
+/* Put away, the timeline is a little record. Tap it: it comes out and plays. */
+.record { position: relative; display: inline-grid; width: 44px; height: 44px; place-items: center; flex: none; }
+.record__disc { width: 100%; height: 100%; filter: drop-shadow(0 2px 0 rgba(51, 46, 33, 0.18)); }
+.record.is-spinning .record__disc { animation: spin 2.4s linear infinite; }
+.record__vinyl { fill: var(--ink); stroke: var(--ink); stroke-width: 1; }
+.record__groove { fill: none; stroke: #6b6c60; stroke-width: 0.8; }
+.record__shine { fill: none; stroke: #fff; stroke-opacity: 0.55; stroke-width: 1.6; stroke-linecap: round; }
+.record__label { fill: var(--yellow); stroke: var(--paper); stroke-width: 1; }
+.record__hole { fill: var(--paper); }
+.record__year { position: absolute; color: var(--ink); font: 700 9px/1 var(--plain); letter-spacing: 0; }
+.record.is-spinning .record__year { display: none; }
+.record__arm { position: absolute; right: -9px; top: -7px; width: 17px; height: 29px; fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transform-origin: 70% 15%; rotate: -24deg; transition: rotate var(--t-spring) var(--spring); }
+.record__arm path { fill: none; }
+.record__head { stroke-width: 3.4; }
+.record.is-spinning .record__arm { rotate: 4deg; }
+
+.record-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 17px;
+  align-self: flex-start;
+  margin: 0 0 10px 2px;
+  padding: 4px 16px 4px 5px;
+  border: var(--pen);
+  border-radius: 28px 30px 27px 29px / 29px 27px 30px 28px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: var(--stack);
+  font: inherit;
+  font-size: 15px;
+  pointer-events: auto;
+  transition: transform var(--t-spring) var(--spring);
+  animation: rise-in 420ms var(--spring) both;
+}
+.record-btn:active { transform: scale(0.9, 0.86); transition-duration: 70ms; }
+@media (hover: hover) { .record-btn:hover .record__disc { animation: spin 2.4s linear infinite; } .record-btn:hover .record__arm { rotate: 4deg; } }
+.home__bottom { display: flex; flex-direction: column; }
+.home__bottom > * { align-self: stretch; }
+.home__bottom > .record-btn { align-self: flex-start; }
+
+.timeline__play { width: 50px; height: 46px; }
+.timeline__play .record { width: 40px; height: 40px; }
+.timeline__play:active .record { transform: scale(0.9); }
