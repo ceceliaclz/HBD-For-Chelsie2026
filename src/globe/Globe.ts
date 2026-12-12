@@ -94,11 +94,8 @@ export class Globe {
   private k = 1
 
   private colors: GlobeColors
-  private land: GeoJSON.Feature[] = []
   private lit: GeoJSON.Feature[] = []
   private plain: GeoJSON.Feature[] = []
-  private litCodes = new Set<string>()
-  private codeOf: (feature: GeoJSON.Feature) => string = () => ''
   private auras: GeoJSON.Feature[] = []
   private auraMinK = 6
   private legs: Leg[] = []
@@ -141,25 +138,10 @@ export class Globe {
     this.invalidate()
   }
 
-  setLand(features: GeoJSON.Feature[], codeOf: (feature: GeoJSON.Feature) => string) {
-    this.land = features.map(rewind)
-    this.codeOf = codeOf
-    this.splitLand()
-  }
-
-  setLit(codes: Set<string>) {
-    this.litCodes = codes
-    this.splitLand()
-  }
-
-  private splitLand() {
-    this.lit = []
-    this.plain = []
-    for (const feature of this.land) {
-      const code = this.codeOf(feature)
-      if (code && this.litCodes.has(code)) this.lit.push(feature)
-      else this.plain.push(feature)
-    }
+  /** The land, in two piles: what has been lit, and the rest. */
+  setLand(plain: GeoJSON.Feature[], lit: GeoJSON.Feature[]) {
+    this.plain = plain
+    this.lit = lit
     this.invalidate()
   }
 

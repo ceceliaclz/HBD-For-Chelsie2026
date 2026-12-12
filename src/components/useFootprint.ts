@@ -12,10 +12,12 @@ export interface FootprintMemory {
   name: string
   caption: string
   photo?: string
+  /** Set for a moment before the card goes, so it can shrink away. */
+  leaving?: boolean
 }
 
 /** How many photos each stop shows during playback. The system decides. */
-const PHOTOS_PER_STOP = 3
+const PHOTOS_PER_STOP = 4
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => { window.setTimeout(resolve, ms) })
@@ -29,7 +31,7 @@ export function useFootprint(
   globe: Globe | null,
   places: Place[],
   filter: PlaceFilter,
-  options: { year?: string; traveler?: string } = {},
+  options: { year?: string; traveler?: string; spoken?: Set<string> } = {},
 ) {
   const [shown, setShown] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -39,6 +41,8 @@ export function useFootprint(
     .filter((place) => !options.year || (place.visitedOn ?? '').startsWith(options.year))
   const travelerRef = useRef(options.traveler ?? '')
   travelerRef.current = options.traveler ?? ''
+  const spokenRef = useRef(options.spoken)
+  spokenRef.current = options.spoken
   const available = stops.length >= 2
   const stopsRef = useRef(stops)
   stopsRef.current = stops
@@ -93,9 +97,11 @@ export function useFootprint(
       const all = place.photos ?? []
       const photos = all.slice(0, PHOTOS_PER_STOP)
       const date = prettyDate(place.visitedOn)
+      // Somewhere with a line written on it is given time to be read.
+      const words = spokenRef.current?.has(place.id) ? 900 : 0
       if (!photos.length) {
         setMemory({ key: place.id, placeId: place.id, name: place.name, caption: date })
-        await wait(1000)
+        await wait(1500 + words)
         return
       }
       for (let index = 0; index < photos.length; index += 1) {
@@ -108,7 +114,7 @@ export function useFootprint(
           photo: photos[index],
           caption: photos.length > 1 ? `${date} · ${index + 1}/${photos.length}${more}` : date,
         })
-        await wait(1200)
+        await wait(index === 0 ? 1900 + words : 1600)
       }
     }
 
@@ -152,6 +158,12 @@ export function useFootprint(
     for (let index = 0; index < list.length; index += 1) {
       if (!alive()) return
       if (index > 0) {
+        // The photo shrinks away first; then the journey takes the stage.
+        if (!reduced) {
+          setMemory((current) => (current ? { ...current, leaving: true } : current))
+          await wait(260)
+          if (!alive()) return
+        }
         setMemory(null)
         const destination: LngLat = [list[index]!.lng, list[index]!.lat]
         await travel(cursor, destination)

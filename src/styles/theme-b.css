@@ -47,10 +47,19 @@
   --wob: 14px 18px 13px 17px / 17px 13px 18px 14px;
   --wob-s: 9px 12px 8px 11px / 11px 8px 12px 9px;
   --pen: 1.4px solid var(--ink);
+  /* Text laid over the map keeps a rim of paper around it. */
+  --halo: 0 0 3px var(--bg), 0 0 3px var(--bg), 1.5px 0 0 var(--bg), -1.5px 0 0 var(--bg), 0 1.5px 0 var(--bg), 0 -1.5px 0 var(--bg), 1px 1px 0 var(--bg), -1px -1px 0 var(--bg), 1px -1px 0 var(--bg), -1px 1px 0 var(--bg);
   --stack: 0 4px 0 -2px var(--paper), 0 4px 0 -0.6px var(--line);
 
-  font-family: "PingFang SC", "Helvetica Neue", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* A round, bouncy face that comes with the page, so every phone shows the same one. */
+  --cute: "ZCOOL KuaiLe", "Yuanti SC", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --plain: "PingFang SC", "Helvetica Neue", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* One springy curve for everything that goes "duang". */
+  --spring: cubic-bezier(0.3, 1.9, 0.5, 1);
+  --t-spring: 420ms;
+  font-family: var(--cute);
   font-weight: 400;
+  letter-spacing: 0.02em;
 }
 
 .page { background-image: none; }
@@ -160,7 +169,7 @@
 
 /* ----------------------------------------------------------------- top */
 
-.home__title { font-size: clamp(20px, 5.2vw, 24px); font-weight: 500; -webkit-text-stroke: 5px var(--bg); }
+.home__title { font-size: clamp(22px, 5.8vw, 27px); font-weight: 400; -webkit-text-stroke: 0; paint-order: normal; text-shadow: var(--halo); }
 .party { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; pointer-events: auto; }
 .party__face {
   display: grid;
@@ -181,16 +190,22 @@
 .party__heart { font-size: 13px; animation: heartbeat 2.4s var(--ease-out) infinite; }
 .tally {
   display: inline-flex;
+  align-items: baseline;
   gap: 12px;
-  padding: 0 2px 3px;
+  margin: 0;
+  padding: 2px 2px 4px;
+  border: 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font: inherit;
+  font-size: 14px;
   /* a pencil line under the numbers */
   background: linear-gradient(var(--line), var(--line)) left bottom / 100% 1.2px no-repeat;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 4px var(--bg);
+  text-shadow: var(--halo);
+  pointer-events: auto;
+  cursor: pointer;
 }
-.tally strong { color: var(--ink); font-size: 15px; font-weight: 500; }
+.tally__more { color: var(--ink); font-size: 12px; padding: 1px 7px; border: 1.1px solid var(--ink); border-radius: var(--wob-s); background: var(--yellow); text-shadow: none; }
+.tally strong { color: var(--ink); font-size: 17px; font-weight: 400; }
 
 /* ------------------------------------------------------------- timeline */
 
@@ -278,23 +293,92 @@
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-underline-offset: 3px;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 4px var(--bg);
+  text-shadow: var(--halo);
 }
 
-.memory { border: var(--pen); border-radius: var(--wob); box-shadow: var(--stack); align-items: flex-start; }
-.memory__frame { border: 4px solid #fff; outline: 1px solid var(--ink-faint); border-radius: 2px; background: var(--paper-2); box-shadow: none; }
-.memory__blank { color: var(--heart); }
-.memory__text b { font-size: 18px; font-weight: 500; }
-.memory__say {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  margin-top: 6px;
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.45;
+/* ------------------------------------------------ the replay's photo */
+/* The photo is the point: a big print in the middle. Words come next,
+ * where and when are a small note on the print's white edge. */
+.memory {
+  position: fixed;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  top: calc(var(--safe-top) + 122px);
+  bottom: calc(var(--safe-bottom) + 196px);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 82%, transparent) 55%, transparent);
+  box-shadow: none;
+  pointer-events: none;
+  animation: none;
 }
+.memory__print {
+  --side: min(76vw, 330px, calc(100dvh - 122px - 196px - 150px - var(--safe-top) - var(--safe-bottom)));
+  width: max(150px, var(--side));
+  margin: 0;
+  padding: 10px 10px 0;
+  border: 1px solid var(--ink-faint);
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(51, 46, 33, 0.22), 0 2px 0 rgba(51, 46, 33, 0.06);
+  rotate: -1.6deg;
+  transform-origin: 50% 120%;
+  animation: print-in 520ms var(--spring) both;
+}
+.memory__frame {
+  display: grid;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  border-radius: 1px;
+  background: var(--paper-2);
+  box-shadow: none;
+  rotate: none;
+}
+.memory__frame > * { grid-area: 1 / 1; animation: print-swap 420ms var(--ease-out) both; }
+.memory__frame img { width: 100%; height: 100%; object-fit: cover; }
+.memory__blank { color: var(--heart); font-size: 64px; }
+.memory__caption { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 2px 10px; color: var(--ink-soft); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.memory__caption b { color: var(--ink); font-size: 14px; font-weight: 400; }
+.memory__caption span { font-family: var(--plain); font-variant-numeric: tabular-nums; }
+.memory__says { display: grid; gap: 6px; justify-items: center; max-width: min(88vw, 380px); }
+.memory__say {
+  display: inline-flex;
+  gap: 7px;
+  align-items: baseline;
+  margin: 0;
+  padding: 7px 13px;
+  border: var(--pen);
+  border-radius: var(--wob);
+  background: var(--paper);
+  box-shadow: var(--stack);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+  animation: say-in 460ms var(--spring) both;
+  animation-delay: 220ms;
+}
+.memory__say[data-visitor="rabbit"] { background: var(--rabbit-soft); rotate: -1deg; }
+.memory__say[data-visitor="dog"] { background: var(--dog-soft); rotate: 1deg; animation-delay: 380ms; }
+.memory--plain .memory__print { --side: min(46vw, 190px); }
+.memory.is-leaving .memory__print { animation: print-out 260ms var(--ease-in) both; }
+.memory.is-leaving .memory__says { opacity: 0; transition: opacity 140ms linear; }
+.memory.is-leaving { background: none; }
+@keyframes print-in { from { opacity: 0; transform: translateY(40px) scale(0.5) rotate(-9deg); } 40% { opacity: 1; } }
+@keyframes print-out { to { opacity: 0; transform: translateY(30px) scale(0.18) rotate(8deg); } }
+@keyframes print-swap { from { opacity: 0; transform: scale(1.06); } }
+@keyframes say-in { from { opacity: 0; transform: translateY(8px) scale(0.7); } }
 
 /* ---------------------------------------------- "一句想说的话" bubbles */
 
@@ -491,4 +575,150 @@
   --together-ink: #8a7040;
   color: var(--ink);
   font-family: "Hannotate SC", "HanziPen SC", "Wawati SC", "Yuanti SC", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+/* ------------------------------------------------------ 点亮进度 */
+.progress__lead { margin: 0 0 4px; color: var(--ink-soft); font-size: 15px; line-height: 1.6; }
+.progress__lead strong { padding: 0 4px; color: var(--ink); font-size: 20px; font-weight: 400; background: linear-gradient(transparent 55%, var(--yellow) 55%); }
+.progress__block { display: grid; gap: 10px; padding: 14px 14px 16px; border: var(--pen); border-radius: var(--wob); background: var(--paper); box-shadow: var(--stack); }
+.progress__head { display: flex; align-items: baseline; justify-content: space-between; margin: 0; font-size: 17px; font-weight: 400; }
+.progress__head b { font-size: 24px; font-weight: 400; }
+.progress__head i { color: var(--ink-faint); font-size: 14px; font-style: normal; }
+.progress__note { margin: 0; color: var(--ink-soft); font-size: 13px; }
+
+.rings { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ring { display: grid; justify-items: center; gap: 3px; text-align: center; animation: ring-in 480ms var(--spring) both; animation-delay: calc(var(--i) * 60ms + 120ms); }
+.ring__stamp {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border: 1.4px dashed var(--line);
+  border-radius: 48% 52% 50% 46% / 50% 47% 53% 50%;
+  color: var(--ink-faint);
+  background: var(--paper-2);
+  font-size: 20px;
+}
+.ring:nth-child(odd) .ring__stamp { rotate: -5deg; }
+.ring:nth-child(even) .ring__stamp { rotate: 4deg; translate: 0 4px; }
+.ring.is-lit .ring__stamp { border: var(--pen); background: var(--yellow); box-shadow: var(--stack); font-size: 25px; }
+.ring__name { margin-top: 4px; font-size: 13px; color: var(--ink-faint); }
+.ring.is-lit .ring__name { color: var(--ink); }
+.ring__count { color: var(--ink-faint); font: 11px/1.2 var(--plain); white-space: nowrap; }
+@keyframes ring-in { from { opacity: 0; transform: scale(0.4); } }
+
+.bar { position: relative; height: 18px; margin: 6px 14px 2px 0; border: var(--pen); border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px; background: var(--paper-2); }
+.bar__fill {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(115deg, transparent 0 7px, rgba(255, 255, 255, 0.45) 7px 11px), var(--yellow);
+  transform-origin: left;
+  animation: bar-grow 900ms var(--spring) both;
+  animation-delay: 200ms;
+}
+.bar__runner { position: absolute; right: -15px; top: 50%; font-size: 24px; line-height: 1; translate: 0 -58%; animation: runner 700ms ease-in-out infinite alternate; }
+@keyframes bar-grow { from { transform: scaleX(0.02); } }
+@keyframes runner { from { rotate: -8deg; } to { rotate: 8deg; translate: 0 -68%; } }
+
+.stickers { display: flex; flex-wrap: wrap; gap: 7px; margin: 2px 0 0; padding: 0; list-style: none; }
+.stickers > li { animation: ring-in 420ms var(--spring) both; animation-delay: calc(min(var(--i), 14) * 35ms + 260ms); }
+.sticker, .stickers > li.sticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1.2px solid var(--ink);
+  border-radius: var(--wob-s);
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  font-size: 14px;
+}
+.stickers > li:nth-child(3n) .sticker, .stickers > li.sticker:nth-child(3n) { rotate: -1.5deg; }
+.stickers > li:nth-child(3n + 1) .sticker, .stickers > li.sticker:nth-child(3n + 1) { rotate: 1.2deg; }
+.sticker--city { background: var(--accent-soft); cursor: pointer; }
+
+/* ------------------------------------------------------- the little party */
+.cheer { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; }
+.cheer__bits { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cheer__stamp {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 190px;
+  max-width: 78vw;
+  margin-bottom: 12vh;
+  padding: 16px 26px 18px;
+  border: 2px solid var(--ink);
+  border-radius: 26px 30px 24px 29px / 29px 24px 30px 26px;
+  background: var(--yellow);
+  box-shadow: 0 6px 0 -2px var(--paper), 0 6px 0 0 var(--ink), 0 18px 40px rgba(51, 46, 33, 0.2);
+  text-align: center;
+  rotate: -3deg;
+  animation: cheer-pop 2300ms var(--ease-out) both;
+}
+.cheer__emoji { font-size: 40px; line-height: 1.1; animation: cheer-wiggle 520ms ease-in-out 3 alternate; }
+.cheer__stamp b { font-size: 26px; font-weight: 400; line-height: 1.25; }
+.cheer__word { font-size: 17px; }
+.cheer__stamp i { margin-top: 5px; padding: 2px 10px; border: 1.2px solid var(--ink); border-radius: var(--wob-s); background: var(--paper); font-size: 13px; font-style: normal; }
+@keyframes cheer-pop {
+  0% { opacity: 0; transform: scale(0.2) rotate(-14deg); }
+  9% { opacity: 1; transform: scale(1.18) rotate(4deg); }
+  15% { transform: scale(0.93) rotate(-2deg); }
+  21% { transform: scale(1.05) rotate(1deg); }
+  27%, 84% { opacity: 1; transform: scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: scale(0.8) translateY(-18px) rotate(3deg); }
+}
+@keyframes cheer-wiggle { from { rotate: -12deg; scale: 1; } to { rotate: 12deg; scale: 1.15; } }
+
+/* -------------------------------------------------------------- duang */
+/* Pressed things squash; let go and they spring back past where they were. */
+.btn:not(.classic, .classic *), .icon-btn:not(.classic, .classic *), .chip:not(.classic, .classic *),
+.tally, .timeline__play svg, .sticker--city, .party__face, .timeline__stop {
+  transition: transform var(--t-spring) var(--spring), background-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.btn:active:not(:disabled):not(.classic, .classic *) { transform: scale(1.04, 0.9) translateY(3px); transition-duration: 70ms, var(--t-fast), var(--t-fast); }
+.icon-btn:active:not(.classic, .classic *), .party__face:active { transform: scale(0.82) rotate(-8deg); transition-duration: 70ms; }
+.chip:active:not(:disabled):not(.classic, .classic *), .tally:active, .sticker--city:active { transform: scale(0.9, 0.86); transition-duration: 70ms; }
+.party__face { pointer-events: auto; }
+.timeline__stop:active { transform: translateY(3px) scale(0.92); transition-duration: 70ms; }
+
+/* Pins land with a bounce, and squash under a finger. */
+.pin--enter { animation: pin-duang 620ms var(--spring) both; }
+.pin--hop { animation: pin-jelly 700ms ease-out both; }
+.pin-anchor:active .pin { transform: scale(1.1, 0.88); transition: transform 70ms; }
+.pin { transition: transform var(--t-spring) var(--spring), opacity var(--t-base) var(--ease-out); }
+@keyframes pin-duang { from { opacity: 0; transform: translateY(-46px) scale(0.5, 1.3); } 35% { opacity: 1; } }
+@keyframes pin-jelly {
+  0% { transform: scale(1); }
+  18% { transform: scale(1.28, 0.78) translateY(4px); }
+  38% { transform: scale(0.84, 1.2) translateY(-14px); }
+  58% { transform: scale(1.1, 0.92); }
+  78% { transform: scale(0.97, 1.04); }
+  100% { transform: scale(1); }
+}
+
+/* Things that arrive, arrive with a little overshoot. */
+.toast:not(.classic, .classic *) { animation-timing-function: var(--spring); animation-duration: 420ms; }
+.say { animation: say-in 420ms var(--spring) both; }
+.say--theirs { animation-delay: 90ms; }
+.timeline { animation: rise-in 460ms var(--spring) both; }
+.timeline__stop[aria-current="true"] .timeline__dot { animation: dot-pop 480ms var(--spring) both; }
+.roll__digit { animation-timing-function: var(--spring) !important; }
+.photos__item img { animation: ring-in 420ms var(--spring) both; }
+.party__face:nth-of-type(1) { animation: sway 3.6s ease-in-out infinite alternate; }
+.party__face:nth-of-type(2) { animation: sway 3.6s ease-in-out -1.8s infinite alternate-reverse; }
+@keyframes dot-pop { from { transform: scale(0.3); } to { transform: scale(1.15); } }
+@keyframes sway { from { translate: 0 0; } to { translate: 0 -3px; } }
+
+/* Small print stays in a plain face so it is easy to read. */
+.timeline__when, .timeline__year, .pin__date, .field, .say input, .form__label, .loading-line, .card__link { font-family: var(--plain); }
+
+@media (prefers-reduced-motion: reduce) {
+  .memory__print, .memory__say, .ring, .stickers > li, .bar__fill, .bar__runner, .cheer__emoji, .party__face, .pin--enter, .pin--hop, .say, .timeline, .photos__item img { animation: none !important; }
+  .cheer__stamp { animation: fade-in 200ms linear both !important; }
+  .btn, .icon-btn, .chip, .tally, .pin { transition-duration: 0ms !important; }
 }

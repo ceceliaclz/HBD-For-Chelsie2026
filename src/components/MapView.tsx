@@ -5,9 +5,11 @@ import type { Place, PlaceFilter } from '../domain/types'
 import { isWish, wishMark } from '../domain/wishes'
 import { cityAuraGeoJson, placesForPins } from '../geo/cityPoints'
 import { visitedCountryCodes } from '../geo/countryLookup'
+import { isVisited } from '../domain/wishes'
 import { placesBoundsPadding } from '../geo/fitPlaces'
 import { CITY_OUTLINE_MIN_ZOOM, CITY_OUTLINE_SCALE_KM } from '../geo/mapPresentation'
-import { Globe, type GlobeColors, type LngLat } from '../globe/Globe'
+import { geoCentroid, geoContains, geoDistance } from 'd3-geo'
+import { Globe, rewind, type GlobeColors, type LngLat } from '../globe/Globe'
 import { placeLabel } from '../geo/placeLabel'
 import { prettyDate } from '../lib/dates'
 import { MOTION, prefersReducedMotion, tick } from '../ui/motion'
@@ -114,6 +116,75 @@ export function flatView(globe: Globe): L.Map {
     project: (at: L.LatLngExpression, z: number = zoom) => crs.latLngToPoint(L.latLng(at), z),
     unproject: (point: L.PointExpression, z: number = zoom) => crs.pointToLatLng(L.point(point), z),
   } as unknown as L.Map
+}
+
+/** One piece of land: a country, or one of the separate parts it is made of. */
+interface LandPart {
+  code: string
+  feature: GeoJSON.Feature
+  centroid: LngLat
+}
+
+/** A far-off part of a country lights up only once someone has been near it. */
+const NEAR = 2000 / 6371
+
+let landParts: LandPart[] | null = null
+function allLandParts(): LandPart[] {
+  if (landParts) return landParts
+  landParts = []
+  for (const raw of atlasCountriesData().features) {
+    const code = featureCountryCode(raw.properties)
+    const geometry = raw.geometry
+    const polygons = geometry.type === 'MultiPolygon'
+      ? geometry.coordinates
+      : geometry.type === 'Polygon' ? [geometry.coordinates] : []
+    for (const coordinates of polygons) {
+      const feature = rewind({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates } } as GeoJSON.Feature)
+      const centre = geoCentroid(feature)
+      landParts.push({ code, feature, centroid: [centre[0], centre[1]] })
+    }
+  }
+  return landParts
+}
+
+/**
+ * Splits the land into lit and unlit. A country someone has been to is lit
+ * where they have been: the part a place sits on and the parts around it.
+ * Alaska does not light up for a trip to California.
+ */
+export function splitLand(places: Place[], filter: PlaceFilter): { plain: GeoJSON.Feature[]; lit: GeoJSON.Feature[] } {
+  const codes = visitedCountryCodes(places, filter)
+  const visits = new Map<string, { whole: boolean; points: LngLat[] }>()
+  for (const place of places) {
+    if (!isVisited(place) || !(filter === 'all' || place.visitor === filter)) continue
+    const code = place.countryCode.trim().toUpperCase()
+    const entry = visits.get(code) ?? { whole: false, points: [] }
+    if (place.placeType === 'city' && Number.isFinite(place.lat) && Number.isFinite(place.lng)) entry.points.push([place.lng, place.lat])
+    else entry.whole = true
+    visits.set(code, entry)
+  }
+  const plain: GeoJSON.Feature[] = []
+  const lit: GeoJSON.Feature[] = []
+  const byCode = new Map<string, LandPart[]>()
+  for (const part of allLandParts()) {
+    if (!part.code || !codes.has(part.code)) {
+      plain.push(part.feature)
+      continue
+    }
+    byCode.set(part.code, [...(byCode.get(part.code) ?? []), part])
+  }
+  for (const [code, parts] of byCode) {
+    const visit = visits.get(code)
+    const chosen = !visit || visit.whole || parts.length === 1
+      ? parts
+      : parts.filter((part) => visit.points.some((point) => (
+          geoDistance(point, part.centroid) < NEAR || geoContains(part.feature, point)
+        )))
+    // A city just off the drawn coast still lights its country.
+    const on = chosen.length ? chosen : parts
+    for (const part of parts) (on.includes(part) ? lit : plain).push(part.feature)
+  }
+  return { plain, lit }
 }
 
 interface LivePin {
@@ -346,7 +417,8 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
     // Nothing a person could see has changed: leave the drawing alone.
     if (signature === shapeSignature.current) return
     shapeSignature.current = signature
-    globe.setLit(visited)
+    const land = splitLand(all, nextFilter)
+    globe.setLand(land.plain, land.lit)
     globe.setAuras(
       cityAuraGeoJson(all, nextFilter, CITY_OUTLINE_SCALE_KM).features as GeoJSON.Feature[],
       globe.kForMapZoom(CITY_OUTLINE_MIN_ZOOM),
@@ -363,7 +435,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView({
       return { top: padding.top - (wide ? 60 : 4), bottom: wide ? 176 : 196 }
     })
     globeRef.current = globe
-    globe.setLand(atlasCountriesData().features, (feature) => featureCountryCode(feature.properties))
+    globe.setLand(splitLand([], 'all').plain, [])
 
     const syncZoomState = () => {
       container.classList.toggle('map-view--far', globe.mapZoom < 3.5)

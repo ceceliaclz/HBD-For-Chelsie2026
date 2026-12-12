@@ -4,6 +4,9 @@ import { IconCamera, IconHeart, IconSettings } from '../components/icons'
 import { Timeline } from '../components/Timeline'
 import { datedStops } from '../lib/footprint'
 import { MapView, flatView, type MapHandle } from '../components/MapView'
+import { ProgressSheet } from '../components/ProgressSheet'
+import { milestones } from '../domain/progress'
+import { Celebration, type Cheer } from '../ui/Celebration'
 import { PlaceFormSheet, type PlaceFormMode } from '../components/PlaceFormSheet'
 import { PlaceSheet } from '../components/PlaceSheet'
 import { SettingsSheet } from '../components/SettingsSheet'
@@ -32,6 +35,7 @@ type OpenSheet =
   | { kind: 'form'; mode: PlaceFormMode; initial: PlaceInput | null }
   | { kind: 'place'; id: string }
   | { kind: 'wishes' }
+  | { kind: 'progress' }
   | { kind: 'settings' }
   | null
 
@@ -48,6 +52,7 @@ export function HomePage({ store }: { store: BookStore }) {
   const [sheet, setSheet] = useState<OpenSheet>(null)
   const [map, setMap] = useState<Globe | null>(null)
   const [capturing, setCapturing] = useState(false)
+  const [cheer, setCheer] = useState<Cheer | null>(null)
   const [inviting, setInviting] = useState(false)
   const mapHandle = useRef<MapHandle>(null)
   const me = profiles[member.role]
@@ -59,11 +64,13 @@ export function HomePage({ store }: { store: BookStore }) {
   const [pickedYear, setPickedYear] = useState<string | null>(null)
   // The newest year unless another was chosen (and still exists).
   const year = pickedYear && years.includes(pickedYear) ? pickedYear : years[years.length - 1] ?? ''
+  const spoken = useMemo(() => new Set(Object.keys(words).filter((id) => words[id]?.rabbit || words[id]?.dog)), [words])
   const footprint = useFootprint(map, places, filter, {
     year,
+    spoken,
     traveler: partnerJoined ? `${me.emoji}${partner.emoji}` : me.emoji,
   })
-  const spoken = useMemo(() => new Set(Object.keys(words)), [words])
+
 
   useEffect(() => { warmSearch() }, [])
 
@@ -101,6 +108,23 @@ export function HomePage({ store }: { store: BookStore }) {
       : `${partner.name} 新添了 ${news.places.length} 个地方`)
   }, [news, partner.name, toast])
 
+  /* ---------------------------------------------------------- celebrating */
+  /** A newly lit place gets a little party, and is told what it adds up to. */
+  function celebrate(place: Place, before: Place[]) {
+    const after = [...before.filter((other) => other.id !== place.id), { ...place, status: undefined }]
+    const made = milestones(before, after, place)
+    const lines: string[] = []
+    if (made.continent) lines.push(`新大洲 · ${made.continent}`)
+    if (made.country) lines.push(`第 ${made.country} 个国家`)
+    if (place.placeType === 'city') lines.push(`第 ${made.city} 座城`)
+    setCheer({
+      id: Date.now(),
+      title: placeLabel(place),
+      lines,
+      emoji: made.continent ? '🌏' : made.country ? '🎉' : '✨',
+    })
+  }
+
   /* ------------------------------------------------------------- adding */
   async function submitPlace(
     hit: PlaceInput,
@@ -117,6 +141,7 @@ export function HomePage({ store }: { store: BookStore }) {
       note: details.note,
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(saved))
+    if (details.mode === 'visited' && !(before && isVisited(before))) celebrate(saved, places)
     toast(details.mode === 'wish' ? `${placeLabel(saved)} 放进心愿了 ♡` : `${placeLabel(saved)} 亮起来了 ✨`, {
       action: '撤销',
       onAction: () => {
@@ -171,6 +196,7 @@ export function HomePage({ store }: { store: BookStore }) {
       return next
     })
     requestAnimationFrame(() => mapHandle.current?.focusPlace(place))
+    celebrate(place, places)
     undoable(`${placeLabel(place)} 亮起来了 ✨`, before)
   }
 
@@ -321,11 +347,12 @@ export function HomePage({ store }: { store: BookStore }) {
           </div>
           <h1 className="home__title">一起走过的地方</h1>
           <Collapse open={!empty}>
-            <p className="tally" aria-label="旅行统计">
+            <button type="button" className="tally" aria-label="旅行统计，点开看点亮进度" onClick={() => setSheet({ kind: 'progress' })}>
               <span><strong><RollingNumber value={stats.countryCount} /></strong> 国</span>
               <span><strong><RollingNumber value={stats.cityCount} /></strong> 城</span>
               <span>一起 <strong><RollingNumber value={stats.togetherCount} /></strong> 处</span>
-            </p>
+              <span className="tally__more" aria-hidden="true">进度 ›</span>
+            </button>
           </Collapse>
           <Collapse open={!partnerJoined}>
             <button type="button" className="chip chip--invite" disabled={inviting} onClick={() => void invite()}>
@@ -371,15 +398,22 @@ export function HomePage({ store }: { store: BookStore }) {
         </div>
 
         {footprint.memory && (
-          <section className="memory" aria-live="polite">
-            <div className="memory__frame">
-              {footprint.memory.photo
-                ? <img key={footprint.memory.key} src={footprint.memory.photo} alt="" />
-                : <span key={footprint.memory.key} className="memory__blank" aria-hidden="true">♡</span>}
-            </div>
-            <div className="memory__text">
-              <b>{footprint.memory.name}</b>
-              <span>{footprint.memory.caption}</span>
+          <section
+            className={`memory${footprint.memory.photo ? '' : ' memory--plain'}${footprint.memory.leaving ? ' is-leaving' : ''}`}
+            aria-live="polite"
+          >
+            <figure className="memory__print">
+              <div className="memory__frame">
+                {footprint.memory.photo
+                  ? <img key={footprint.memory.key} src={footprint.memory.photo} alt="" />
+                  : <span key={footprint.memory.key} className="memory__blank" aria-hidden="true">♡</span>}
+              </div>
+              <figcaption className="memory__caption">
+                <b>{footprint.memory.name}</b>
+                <span>{footprint.memory.caption}</span>
+              </figcaption>
+            </figure>
+            <div className="memory__says">
               {(['rabbit', 'dog'] as const).map((role) => {
                 const line = words[footprint.memory!.placeId]?.[role]
                 return line
@@ -471,6 +505,18 @@ export function HomePage({ store }: { store: BookStore }) {
           mapHandle.current?.focusPlace(place)
         }}
       />
+      <ProgressSheet
+        open={sheet?.kind === 'progress'}
+        places={places}
+        runner={me.emoji}
+        countryName={(code) => countryLabel(code)}
+        onClose={() => setSheet(null)}
+        onPlace={(place) => {
+          setSheet(null)
+          mapHandle.current?.focusPlace(place)
+        }}
+      />
+      <Celebration cheer={cheer} />
       <PlaceSheet
         open={sheet?.kind === 'place' && openPlace !== null}
         place={openPlace}

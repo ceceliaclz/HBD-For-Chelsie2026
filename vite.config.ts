@@ -7,6 +7,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   // MAP_BASE lets a trial copy live in a sub-folder next to the real one.
   base: process.env.MAP_BASE ?? '/HBD-For-Chelsie2026/',
+  // Font slices stay separate files, fetched only when a page needs them.
+  build: { assetsInlineLimit: 0 },
   plugins: [
     react(),
     // Workbox SW generation hangs in this environment; keep manifest-only for deploy.
