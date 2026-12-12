@@ -2,43 +2,17 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#fffefa" />
-    <meta name="color-scheme" content="light" />
-    <meta name="description" content="两个人的旅行地图：一起点亮去过的地方，存下想去的地方。" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <link rel="apple-touch-icon" href="/HBD-For-Chelsie2026/b/pwa-192.png" />
-    <style>
-      html { background: #fffefa; }
-    </style>
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>我们的地图</title>
     <script>
-      // Phones that installed the old map shell keep a flickering blank page
-      // until that service worker is gone. Clear it once, then reload.
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function (regs) {
-          if (!regs.length) return
-          Promise.all(regs.map(function (reg) { return reg.unregister() })).then(function () {
-            if (!window.caches) return
-            return caches.keys().then(function (keys) {
-              return Promise.all(keys.map(function (key) { return caches.delete(key) }))
-            })
-          }).then(function () {
-            if (sessionStorage.getItem('sw-cleared-12')) return
-            sessionStorage.setItem('sw-cleared-12', '1')
-            location.reload()
-          })
-        })
-      }
+      // The trial copy has become the map itself: send everyone to the front door.
+      (function () {
+        var params = new URLSearchParams(location.search)
+        params.delete('as')
+        var query = params.toString()
+        location.replace('/HBD-For-Chelsie2026/' + (query ? '?' + query : ''))
+      })()
     </script>
-    <script type="module" crossorigin src="/HBD-For-Chelsie2026/b/assets/index-CDMO0Z3v.js"></script>
-    <link rel="stylesheet" crossorigin href="/HBD-For-Chelsie2026/b/assets/index-DTppypPo.css">
   </head>
-  <body>
-    <div id="root"></div>
-  </body>
+  <body></body>
 </html>
