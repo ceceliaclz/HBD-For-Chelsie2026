@@ -183,6 +183,11 @@ export function PlaceSheet({
           </Collapse>
         </div>
 
+        {!wish && (
+          <button type="button" className="btn btn--primary btn--block place-sheet__done" onClick={onClose}>
+            {photos.length ? '传好啦' : '好啦'}
+          </button>
+        )}
         <button type="button" className="btn btn--quiet btn--block place-sheet__remove" onClick={onRemove}>
           {wish ? '从心愿单移除' : '从地图上移除'}
         </button>

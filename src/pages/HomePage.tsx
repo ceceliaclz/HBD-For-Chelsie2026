@@ -20,7 +20,7 @@ import { approxPlaceFromLngLat } from '../geo/reverseApprox'
 import { countryLabel, warmSearch } from '../geo/citySearch'
 import { placeLabel } from '../geo/placeLabel'
 import { captureMemoryCard, formatCardDate, saveMemoryCard } from '../lib/captureMemoryCard'
-import { localToday, prettyDate } from '../lib/dates'
+import { localToday } from '../lib/dates'
 import { earliestPhotoDate } from '../lib/exifDate'
 import { inviteLink } from '../lib/invite'
 import { filesToPhotoUrls } from '../lib/photos'
@@ -168,14 +168,8 @@ export function HomePage({ store }: { store: BookStore }) {
       toast('这些照片打不开，换几张试试', { tone: 'warn' })
       return
     }
-    const before = await storePhotos(place, urls, photoDay)
-    undoable(
-      photoDay
-        ? `加了 ${urls.length} 张照片，日期按照片记成 ${prettyDate(photoDay)}`
-        : `加了 ${urls.length} 张照片`,
-      before,
-      Boolean(photoDay),
-    )
+    // No notice: the photos appearing in the sheet say it all, and each has its own ×.
+    await storePhotos(place, urls, photoDay)
   }
 
   async function removePhoto(place: Place, index: number) {
