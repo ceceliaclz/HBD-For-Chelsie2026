@@ -548,6 +548,30 @@
 .rider-anchor { background: none; border: 0; }
 .rider-anchor .car { position: absolute; left: 0; top: 0; translate: -50% -86%; scale: 1.2; transform-origin: 50% 100%; }
 
+/* -------------------------------------------------------------- the plane */
+.rider-anchor .plane { position: absolute; left: 0; top: 0; translate: -50% -70%; }
+.plane { position: relative; display: inline-block; width: 78px; height: 54px; line-height: 0; filter: drop-shadow(0 7px 5px rgba(51, 46, 33, 0.18)); animation: plane-float 900ms ease-in-out infinite alternate; }
+.plane__body { position: absolute; left: 0; bottom: 0; width: 78px; height: 37px; overflow: visible; }
+.plane--left .plane__body { scale: -1 1; }
+.plane__shell { fill: #fff; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.plane__tail { fill: var(--heart); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.plane__wing { fill: var(--yellow); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.plane__stripe { fill: none; stroke: var(--heart); stroke-width: 2.2; stroke-linecap: round; }
+.plane__glass { fill: var(--dog-soft); stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+.plane__port { fill: var(--dog-soft); stroke: var(--ink); stroke-width: 1; }
+.plane__nose { fill: var(--ink); }
+.plane__prop { transform-box: fill-box; transform-origin: center; animation: prop 160ms linear infinite; }
+.plane__prop path { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+/* Both of them sitting on top, hair in the wind. */
+.plane__riders { position: absolute; left: 14px; right: 14px; bottom: 22px; display: flex; justify-content: center; font-size: 20px; line-height: 1; }
+.plane--left .plane__riders { left: 14px; right: 14px; }
+.plane__riders span { display: inline-block; animation: head-bob 520ms ease-in-out infinite alternate; }
+.plane__riders span:nth-child(2) { animation-delay: -260ms; margin-left: -2px; }
+.plane--right { rotate: -5deg; }
+.plane--left { rotate: 5deg; }
+@keyframes plane-float { from { translate: -50% -70%; } to { translate: -50% -80%; } }
+@keyframes prop { from { transform: scaleY(1); } 50% { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+
 /* ---------------------------------------------------------------- the car */
 .car-slot { display: inline-block; line-height: 0; }
 .car { position: relative; display: inline-block; width: 58px; height: 46px; line-height: 0; animation: car-bump 420ms ease-in-out infinite alternate; }
@@ -795,7 +819,7 @@
 .timeline__when, .timeline__year, .pin__date, .field, .say input, .form__label, .loading-line, .card__link { font-family: var(--plain); }
 
 @media (prefers-reduced-motion: reduce) {
-  .memory__print, .memory__say, .ring, .stickers > li, .bar__fill, .bar__runner, .postcard__emoji, .car, .car__wheel, .car__riders span, .record__disc, .party__face, .pin--enter, .pin--hop, .say, .timeline, .photos__item img { animation: none !important; }
+  .memory__print, .memory__say, .ring, .stickers > li, .bar__fill, .bar__runner, .postcard__emoji, .plane, .plane__prop, .plane__riders span, .car, .car__wheel, .car__riders span, .record__disc, .party__face, .pin--enter, .pin--hop, .say, .timeline, .photos__item img { animation: none !important; }
   .postcard { animation: fade-in 200ms linear both !important; }
   .btn, .icon-btn, .chip, .tally, .pin { transition-duration: 0ms !important; }
 }

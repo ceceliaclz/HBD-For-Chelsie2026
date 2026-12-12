@@ -1,6 +1,6 @@
 /**
- * The little car the two of them ride in: along the route on the globe, and
- * along the bars of the progress sheet.
+ * What the two of them ride in: a little plane along the route on the globe,
+ * a little car along the bars of the progress sheet.
  */
 
 function escapeHtml(value: string): string {
@@ -21,6 +21,23 @@ const BODY = `<svg class="car__body" viewBox="0 0 64 34" aria-hidden="true">
 export function carHtml(riders: string[], facing: 'left' | 'right' = 'right'): string {
   const heads = riders.map((rider) => `<span>${escapeHtml(rider)}</span>`).join('')
   return `<span class="car car--${facing}"><span class="car__riders">${heads}</span>${BODY}</span>`
+}
+
+const PLANE = `<svg class="plane__body" viewBox="0 0 76 36" aria-hidden="true">
+  <path class="plane__tail" d="M8 17.5 3.5 4.5C3.2 3.3 4 2.6 5.2 2.8L11.5 3.8C12.6 4 13.4 4.6 14 5.6L20.5 16.5Z"/>
+  <path class="plane__shell" d="M6.5 22.5C4.6 19.6 6 16.2 10 15.6L50 13.2C59.5 12.8 67.5 16 70.8 21.2 71.8 23 71.4 24.6 69.6 25.6 63 28.8 54 30 44 30L14 29.6C10.6 29.4 8 26.4 6.5 22.5Z"/>
+  <path class="plane__stripe" d="M9.5 23.6 68 22.4"/>
+  <path class="plane__glass" d="M53.5 16.2C58 16 62 17.2 64.6 19.4L54 19.8Z"/>
+  <circle class="plane__port" cx="28" cy="20.3" r="2.5"/><circle class="plane__port" cx="37" cy="20" r="2.5"/><circle class="plane__port" cx="46" cy="19.7" r="2.5"/>
+  <path class="plane__wing" d="M30 25.5 44.5 25 34.5 34.2C33.6 35 32.6 35.3 31.4 35.2L25.6 34.8C24.4 34.6 24 33.8 24.6 32.8Z"/>
+  <g class="plane__prop"><path d="M72.6 13.5 72.6 30.5"/></g>
+  <circle class="plane__nose" cx="72.2" cy="22" r="1.8"/>
+</svg>`
+
+/** The little plane that flies the route, both of them on board. */
+export function planeHtml(riders: string[], facing: 'left' | 'right' = 'right'): string {
+  const heads = riders.map((rider) => `<span>${escapeHtml(rider)}</span>`).join('')
+  return `<span class="plane plane--${facing}"><span class="plane__riders">${heads}</span>${PLANE}</span>`
 }
 
 export function Car({ riders, facing = 'right' }: { riders: string[]; facing?: 'left' | 'right' }) {

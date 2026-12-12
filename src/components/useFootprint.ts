@@ -4,7 +4,7 @@ import type { Place, PlaceFilter } from '../domain/types'
 import { prettyDate } from '../lib/dates'
 import type { Globe, LngLat } from '../globe/Globe'
 import { datedStops, routeLegs } from '../lib/footprint'
-import { carHtml } from '../ui/Car'
+import { planeHtml } from '../ui/Car'
 import { prefersReducedMotion } from '../ui/motion'
 
 export interface FootprintMemory {
@@ -138,7 +138,7 @@ export function useFootprint(
       await globe!.flyTo(follows ? from : [middle[0], middle[1]], k, 800)
       if (!alive()) return
       const riders = ridersRef.current
-      // The car faces the way it is going, as seen on the screen.
+      // The plane faces the way it is going, as seen on the screen.
       let facing: 'left' | 'right' = 'right'
       let lastX = globe!.project(from).x
       const ride = (at: LngLat) => {
@@ -152,7 +152,7 @@ export function useFootprint(
           }
           lastX = x
         }
-        globe!.setRider(carHtml(riders, facing), at)
+        globe!.setRider(planeHtml(riders, facing), at)
       }
       {
         // Look a little ahead to see which way it sets off.
