@@ -11,7 +11,6 @@ vi.mock('../../src/sync/supabaseClient', () => ({ getSupabase: () => holder.clie
 import {
   InviteNotFoundError,
   SHARED_BOOK_ID,
-  SHARED_INVITE_CODE,
   claimSeat,
   forgetCloudShape,
   inspectInvite,
@@ -121,7 +120,7 @@ describe('syncNow', () => {
 
   it.skipIf(mode === 'private')('shows the cloud\'s places even when uploading fails', async () => {
     await saveSession(
-      { id: SHARED_BOOK_ID, inviteCode: SHARED_INVITE_CODE, markerPack: 'stars', createdAt: '2026-08-13T11:38:42.613Z' },
+      { id: SHARED_BOOK_ID, inviteCode: 'X5MPHP', markerPack: 'stars', createdAt: '2026-08-13T11:38:42.613Z' },
       { ...member, id: crypto.randomUUID(), bookId: SHARED_BOOK_ID, role: 'rabbit', deviceToken: 'dog-phone-token-000002' },
     )
     // This phone's token already sits in the other seat, so its own upsert is refused.
@@ -206,14 +205,14 @@ describe('invites and seats', () => {
   })
 
   it('hands an occupied seat to a new phone and keeps the member row (the first couple\'s links)', async () => {
-    const seat = await claimSeat({ bookId: SHARED_BOOK_ID, inviteCode: SHARED_INVITE_CODE, role: 'rabbit', deviceToken: 'new-phone-token-000003' })
+    const seat = await claimSeat({ bookId: SHARED_BOOK_ID, inviteCode: 'X5MPHP', role: 'rabbit', deviceToken: 'new-phone-token-000003' })
     expect(seat.id).toBe('a149399d-ecd0-4325-9f00-22a91fade8dc')
     expect(cloud.db.members.find((row) => row.role === 'rabbit')).toMatchObject({ device_token: 'new-phone-token-000003' })
     expect(cloud.db.members).toHaveLength(2)
   })
 
   it('lets one phone switch seats without holding both', async () => {
-    const seat = await claimSeat({ bookId: SHARED_BOOK_ID, inviteCode: SHARED_INVITE_CODE, role: 'rabbit', deviceToken: 'dog-phone-token-000002' })
+    const seat = await claimSeat({ bookId: SHARED_BOOK_ID, inviteCode: 'X5MPHP', role: 'rabbit', deviceToken: 'dog-phone-token-000002' })
     expect(seat.role).toBe('rabbit')
     const tokens = cloud.db.members.map((row) => row.device_token)
     expect(tokens.filter((token) => token === 'dog-phone-token-000002')).toHaveLength(1)

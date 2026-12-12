@@ -7,7 +7,7 @@ import { sharedBookSeed, startCloud, type MockCloud } from '../helpers/cloud'
 const holder = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('../../src/sync/supabaseClient', () => ({ getSupabase: () => holder.client }))
 
-import { createCoupleBook, enterInvitedBook, openSharedCoupleBook } from '../../src/state/bookStore'
+import { createCoupleBook, enterInvitedBook } from '../../src/state/bookStore'
 import {
   ORIGINAL_COUPLE_BOOK_ID,
   SHARED_BOOK_ID,
@@ -92,8 +92,14 @@ describe('joining by invite', () => {
   })
 })
 
-describe('the first couple\'s links', () => {
-  it('?as=rabbit on a fresh phone opens their shared map with all twelve places and dates', async () => {
+/** Entering the first couple's map the way anyone enters a map now: with its invite. */
+async function openSharedCoupleBook(role: 'rabbit' | 'dog') {
+  const view = await inspectInvite('X5MPHP', await getDeviceToken())
+  return enterInvitedBook(view, role)
+}
+
+describe('the first couple\'s map', () => {
+  it('their invite on a fresh phone opens their shared map with all twelve places and dates', async () => {
     const { book, member } = await openSharedCoupleBook('rabbit')
     const result = await syncNow()
 
@@ -107,6 +113,19 @@ describe('the first couple\'s links', () => {
     // Nothing in the cloud was changed by just opening it.
     expect(cloud.db.places).toHaveLength(12)
     expect(cloud.db.couple_books[0]!.marker_pack).toBe('stars')
+  })
+
+  it.skipIf(mode === 'open')('learns the new invite code after the key to the map is changed, and the old key opens nothing', async () => {
+    await openSharedCoupleBook('rabbit')
+    await syncNow()
+    cloud.db.couple_books[0]!.invite_code = 'NEWKEY'
+
+    const result = await syncNow()
+
+    expect(result.book?.inviteCode).toBe('NEWKEY')
+    expect((await loadBook())!.inviteCode).toBe('NEWKEY')
+    await expect(inspectInvite('X5MPHP', 'a-strangers-phone-token-01')).rejects.toThrow()
+    expect(cloud.db.places).toHaveLength(12)
   })
 
   it('keeps photos already on the phone when the link is opened again', async () => {

@@ -16,17 +16,16 @@ export function codeFromText(text: string): string | null {
 
 export interface EntryIntent {
   joinCode: string | null
-  legacyRole: 'rabbit' | 'dog' | null
 }
 
 export function readEntryIntent(location: Pick<Location, 'search' | 'pathname'>): EntryIntent {
   const params = new URLSearchParams(location.search)
-  const as = params.get('as')
   const join = params.get('join') ?? /\/join\/([A-Za-z0-9]{6})\/?$/.exec(location.pathname)?.[1] ?? ''
   const code = normalizeInviteCode(join)
   return {
+    // The first couple's ?as=rabbit / ?as=dog shortcuts are retired: a map is
+    // only ever entered with its own invite link, or from the phone it lives on.
     joinCode: isValidInviteCode(code) ? code : null,
-    legacyRole: as === 'rabbit' || as === 'dog' ? as : null,
   }
 }
 

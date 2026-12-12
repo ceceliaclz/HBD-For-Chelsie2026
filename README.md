@@ -15,10 +15,11 @@
 
 地点、日期和照片都会同步给对方（照片同步需要云端跑过 `supabase/01`，见下文）。
 
-## 第一对用户的链接（必须一直可用）
+## 第一对用户的地图
 
-`?as=rabbit` 和 `?as=dog` 是兔子和啾啾的旧链接，永远打开他们的共享地图（邀请码 `X5MPHP`）。
-相关常量在 `src/sync/syncEngine.ts`，本机数据在 IndexedDB `couple-travel`（`src/storage/localDb.ts`）——这些都不要改。
+兔子和啾啾的地图和别人的一样，只能用它自己的邀请链接进入（`?join=邀请码`），或者在已经登记过的手机上直接打开。
+早期的 `?as=rabbit` / `?as=dog` 快捷链接和写在代码里的邀请码已经停用；邀请码不再出现在代码里。
+本机数据在 IndexedDB `couple-travel`（`src/storage/localDb.ts`），这个不要改。
 
 ## 本地开发
 

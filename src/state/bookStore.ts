@@ -30,7 +30,6 @@ import {
 } from '../storage/localDb'
 import {
   claimSeat,
-  inspectInvite,
   isOriginalBook,
   pushProfiles,
   rebindPlacesToBook,
@@ -38,7 +37,6 @@ import {
   swapSeats,
   syncNow,
   ORIGINAL_COUPLE_BOOK_ID,
-  SHARED_INVITE_CODE,
   wordEditsKey,
   wordsKey,
   type InviteView,
@@ -135,12 +133,6 @@ async function enterInvitedBookNow(
   return { book, member }
 }
 
-/** The first couple's old links: ?as=rabbit / ?as=dog open their shared map. */
-export async function openSharedCoupleBook(role: Role): Promise<BookSession> {
-  const view = await inspectInvite(SHARED_INVITE_CODE, await getDeviceToken())
-  return enterInvitedBook(view, role)
-}
-
 /* ------------------------------------------------------------------ store */
 
 function placesSignature(places: Place[]): string {
@@ -228,8 +220,9 @@ export function useBookStore() {
       if (result.places) showPlaces(await listPlaces(), true)
       if (result.book) {
         setBook((current) => (
-          current && current.id === result.book!.id && current.markerPack !== result.book!.markerPack
-            ? { ...current, markerPack: result.book!.markerPack }
+          current && current.id === result.book!.id
+            && (current.markerPack !== result.book!.markerPack || current.inviteCode !== result.book!.inviteCode)
+            ? { ...current, markerPack: result.book!.markerPack, inviteCode: result.book!.inviteCode }
             : current
         ))
       }
@@ -304,12 +297,6 @@ export function useBookStore() {
 
   const enterInvite = useCallback(async (view: InviteView, role: Role, profile?: Profile) => {
     const session = await enterInvitedBook(view, role, profile)
-    await adopt(session)
-    return session
-  }, [adopt])
-
-  const openShared = useCallback(async (role: Role) => {
-    const session = await openSharedCoupleBook(role)
     await adopt(session)
     return session
   }, [adopt])
@@ -464,7 +451,6 @@ export function useBookStore() {
     sync,
     createBook,
     enterInvite,
-    openShared,
     addPlace,
     editPlace,
     restorePlace,

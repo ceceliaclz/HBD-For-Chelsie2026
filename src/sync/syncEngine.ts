@@ -54,12 +54,11 @@ interface PlaceRow {
 }
 
 /** The map this site was first made for. Its old links must keep opening it. */
-export const SHARED_INVITE_CODE = 'X5MPHP'
 export const SHARED_BOOK_ID = 'f2ff5404-a824-466d-920e-052a6368fd1f'
 export const ORIGINAL_COUPLE_BOOK_ID = 'e5913c24-8892-45e9-a134-1951e064ea12'
 
 export function isOriginalBook(book: Pick<CoupleBook, 'id' | 'inviteCode'> | null | undefined): boolean {
-  return Boolean(book) && (book!.id === SHARED_BOOK_ID || book!.inviteCode === SHARED_INVITE_CODE)
+  return Boolean(book) && book!.id === SHARED_BOOK_ID
 }
 
 export class InviteNotFoundError extends Error {
@@ -649,6 +648,14 @@ async function runSyncOnce(): Promise<SyncResult> {
       ensured = true
     }
     remotePlaces = pulled.places.map(toPlace)
+    // The key to a map can be changed (to lock out an old link). A phone the
+    // cloud still knows simply learns the new one, so its invite link stays right.
+    const cloudCode = pulled.book?.invite_code
+    if (cloudCode && cloudCode !== book.inviteCode) {
+      book = { ...book, inviteCode: cloudCode }
+      const current = await loadBook()
+      if (current?.id === book.id) await saveBook({ ...current, inviteCode: cloudCode })
+    }
   } else {
     remotePlaces = await pullPlaces(book.id)
   }

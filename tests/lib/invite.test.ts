@@ -13,9 +13,8 @@ describe('invite links', () => {
   })
 
   it('reads how the page was opened', () => {
-    expect(readEntryIntent({ search: '?as=rabbit', pathname: '/HBD-For-Chelsie2026/' })).toEqual({ joinCode: null, legacyRole: 'rabbit' })
-    expect(readEntryIntent({ search: '?as=dog&qa=1', pathname: '/' }).legacyRole).toBe('dog')
-    expect(readEntryIntent({ search: '?as=cat', pathname: '/' }).legacyRole).toBeNull()
+    // The first couple's shortcut is retired: it is just an ordinary visit now.
+    expect(readEntryIntent({ search: '?as=rabbit', pathname: '/HBD-For-Chelsie2026/' })).toEqual({ joinCode: null })
     expect(readEntryIntent({ search: '?join=MAP7YK', pathname: '/' }).joinCode).toBe('MAP7YK')
     expect(readEntryIntent({ search: '', pathname: '/HBD-For-Chelsie2026/join/MAP7YK' }).joinCode).toBe('MAP7YK')
     expect(readEntryIntent({ search: '?join=nope', pathname: '/' }).joinCode).toBeNull()

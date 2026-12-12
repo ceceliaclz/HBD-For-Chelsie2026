@@ -68,14 +68,18 @@ const mk = async (opts = {}) => {
 try {
 // ---------- legacy links
 const rabbit=await mk()
-await rabbit.goto(URL+'?as=rabbit'); await rabbit.waitForSelector('.home'); await rabbit.waitForTimeout(1200)
+// The retired shortcut opens nothing: a fresh phone with ?as=rabbit is just a new visitor.
+await rabbit.goto(URL+'?as=rabbit'); await rabbit.waitForTimeout(1500)
+ok('旧的 ?as= 链接不再进任何人的地图', (await rabbit.locator('.home').count())===0 && (await rabbit.evaluate(()=>document.body.innerText)).includes('开始点亮'))
+const enter=async(page,role)=>{ await page.goto(URL+'?join=X5MPHP'); await page.locator(`.seat[data-visitor="${role}"]`).click(); await page.waitForSelector('.home'); await page.waitForTimeout(1200) }
+await enter(rabbit,'rabbit')
 let text=await rabbit.evaluate(()=>document.body.innerText)
 ok('兔子旧链接进入共享地图', (await rabbit.locator('.pin').count())===12, (await rabbit.locator('.pin').count())+' pins')
 ok('抬头是 兔子 ♥ 啾啾', (await rabbit.locator('.party').getAttribute('aria-label'))==='兔子 和 啾啾' && text.includes('一起走过的地方'))
 for(const d of ['2026.10.4','2026.10.1','2026.9.25','2026.5.1','2025.8.22']) ok('日期在 '+d, (await rabbit.locator('.pin__date',{hasText:d}).count())>=1)
 ok('没有邀请提示(两人都在)', (await rabbit.locator('.chip--invite').isVisible())===false)
 const dog=await mk()
-await dog.goto(URL+'?as=dog'); await dog.waitForSelector('.home'); await dog.waitForTimeout(1200)
+await enter(dog,'dog')
 ok('啾啾旧链接进入共享地图', (await dog.locator('.pin').count())===12)
 let db=await dump()
 ok('云端仍是 12 个地点、2 个成员、同两个 member id', db.places.filter(p=>p.book_id.startsWith('f2ff')).length===12 && db.members.length===2 && db.members.some(m=>m.id.startsWith('a149'))&&db.members.some(m=>m.id.startsWith('803a')))
