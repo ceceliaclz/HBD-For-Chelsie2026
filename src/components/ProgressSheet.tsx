@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { COUNTRY_TOTAL, computeProgress, flagOf } from '../domain/progress'
 import type { Place } from '../domain/types'
 import { placeLabel } from '../geo/placeLabel'
-import { Car } from '../ui/Car'
+import { Plane } from '../ui/Car'
 import { Sheet } from '../ui/Sheet'
 
 function Bar({ value, from = 0, to, riders }: { value: number; from?: number; to: number; riders: string[] }) {
@@ -11,7 +11,7 @@ function Bar({ value, from = 0, to, riders }: { value: number; from?: number; to
     <div className="bar" role="progressbar" aria-valuemin={from} aria-valuemax={to} aria-valuenow={value}>
       {/* Never quite empty: one lit place already shows. */}
       <div className="bar__fill" style={{ width: `${Math.max(value > from ? 6 : 0, share * 100)}%` }}>
-        <span className="bar__runner"><Car riders={riders} /></span>
+        <span className="bar__runner"><Plane riders={riders} /></span>
       </div>
     </div>
   )
@@ -30,7 +30,7 @@ export function ProgressSheet({
 }: {
   open: boolean
   places: Place[]
-  /** Who rides the little car along the bars. */
+  /** Who rides the little plane along the bars. */
   riders: string[]
   countryName: (code: string) => string
   onClose: () => void

@@ -569,7 +569,9 @@
 .plane__riders span:nth-child(2) { animation-delay: -260ms; margin-left: -2px; }
 .plane--right { rotate: -5deg; }
 .plane--left { rotate: 5deg; }
-@keyframes plane-float { from { translate: -50% -70%; } to { translate: -50% -80%; } }
+@keyframes plane-float { from { translate: var(--plane-low, -50% -70%); } to { translate: var(--plane-high, -50% -80%); } }
+.plane-slot { display: inline-block; line-height: 0; }
+.plane-slot .plane { --plane-low: 0 0; --plane-high: 0 -4px; }
 @keyframes prop { from { transform: scaleY(1); } 50% { transform: scaleY(0.15); } to { transform: scaleY(1); } }
 
 /* ---------------------------------------------------------------- the car */
@@ -662,7 +664,7 @@
 .ring__count { color: var(--ink-faint); font: 11px/1.2 var(--plain); white-space: nowrap; }
 @keyframes ring-in { from { opacity: 0; transform: scale(0.4); } }
 
-.bar { position: relative; height: 18px; margin: 26px 26px 6px 0; border: var(--pen); border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px; background: var(--paper-2); }
+.bar { position: relative; height: 18px; margin: 30px 30px 6px 0; border: var(--pen); border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px; background: var(--paper-2); }
 .bar__fill {
   position: relative;
   height: 100%;
@@ -673,7 +675,7 @@
   animation: bar-grow 900ms var(--spring) both;
   animation-delay: 200ms;
 }
-.bar__runner { position: absolute; right: -30px; bottom: -6px; line-height: 0; scale: 0.82; transform-origin: 50% 100%; }
+.bar__runner { position: absolute; right: -36px; bottom: 2px; line-height: 0; scale: 0.7; transform-origin: 50% 100%; }
 @keyframes bar-grow { from { transform: scaleX(0.02); } }
 @keyframes runner { from { rotate: -8deg; } to { rotate: 8deg; translate: 0 -68%; } }
 
@@ -921,3 +923,7 @@
 .shots__item .photos__remove { position: absolute; top: -8px; right: -8px; }
 .shots__add { display: grid; width: 74px; height: 74px; place-items: center; align-content: center; gap: 2px; border: 2px dashed var(--dash); border-radius: 12px; color: var(--ink-soft); background: var(--paper-2); font-size: 12px; cursor: pointer; }
 .shots__add:active { transform: scale(0.94); }
+
+/* With the keyboard up a sheet's last field must still be able to reach the top. */
+.keyboard-up .sheet__body::after { content: ""; display: block; flex: none; height: 46vh; }
+.keyboard-up .form__submit { position: static; }

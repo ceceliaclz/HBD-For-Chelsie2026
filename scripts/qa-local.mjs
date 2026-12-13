@@ -298,8 +298,11 @@ await rabbit.setViewportSize({width:390,height:430}); await rabbit.waitForTimeou
 await rabbit.getByRole('button',{name:/心愿单/}).click(); await rabbit.waitForTimeout(500)
 await rabbit.getByRole('button',{name:/添加想去的地方/}).click(); await rabbit.waitForTimeout(600)
 await rabbit.getByLabel('搜城市或国家').fill('悉尼'); await rabbit.waitForTimeout(300); await rabbit.locator('.result').first().click(); await rabbit.waitForTimeout(300)
-await rabbit.getByPlaceholder('一句话就好').focus(); await rabbit.waitForTimeout(1100)
-ok('小屏幕上输入框会滚到看得见的地方', await rabbit.getByPlaceholder('一句话就好').evaluate((el)=>{const b=el.getBoundingClientRect(); const f=el.closest('.sheet__body').getBoundingClientRect(); return b.top>=f.top && b.bottom<=Math.min(f.bottom, window.innerHeight)}))
+await rabbit.evaluate(()=>document.documentElement.classList.add('keyboard-up'))
+await rabbit.getByPlaceholder('一句话就好').focus(); await rabbit.waitForTimeout(1400)
+const where=await rabbit.getByPlaceholder('一句话就好').evaluate((el)=>{const b=el.getBoundingClientRect(); const f=el.closest('.sheet__body').getBoundingClientRect(); return {top:Math.round(b.top-f.top), bottom:Math.round(b.bottom-f.top), room:Math.round(Math.min(f.bottom, window.innerHeight)-f.top)}})
+ok('键盘弹起时输入框连同标题滚到可见区域的上半部', where.top>=0 && where.top<=70 && where.bottom<=where.room, JSON.stringify(where))
+await rabbit.evaluate(()=>document.documentElement.classList.remove('keyboard-up'))
 await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(400); await rabbit.keyboard.press('Escape'); await rabbit.waitForTimeout(400)
 await rabbit.setViewportSize({width:390,height:844}); await rabbit.waitForTimeout(300)
 if (!PRIVATE) {

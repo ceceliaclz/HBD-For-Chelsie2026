@@ -16,13 +16,16 @@ function revealField(element: Element | null) {
   const scroller = element.closest<HTMLElement>('.sheet__body')
   const box = (element.closest('.field') ?? element).getBoundingClientRect()
   if (scroller) {
-    // Inside a sheet only the sheet scrolls: aim for the middle of what shows.
+    // Inside a sheet only the sheet scrolls. The field goes to the top of
+    // what shows, label and all: the bottom of the screen cannot be trusted
+    // (the keyboard's own bar and the sheet's button both sit over it).
     const frame = scroller.getBoundingClientRect()
     const low = Math.max(frame.top, top)
     const high = Math.min(frame.bottom, bottom)
-    if (box.top >= low + 8 && box.bottom <= high - 8) return
-    const target = scroller.scrollTop + box.top - low - Math.max(12, (high - low - box.height) / 2)
-    scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+    const group = element.closest('.form__group, .says, .card')?.getBoundingClientRect() ?? box
+    const start = Math.min(group.top, box.top)
+    if (start >= low + 4 && box.bottom <= low + (high - low) * 0.45) return
+    scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + start - low - 10), behavior: 'smooth' })
     return
   }
   if (box.top < top + 8 || box.bottom > bottom - 8) element.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -38,7 +41,7 @@ function useKeyboardInset() {
     const reveal = () => {
       timers.forEach((timer) => window.clearTimeout(timer))
       // The keyboard slides in over a few hundred milliseconds; look again as it settles.
-      timers = [60, 320, 620].map((delay) => window.setTimeout(() => revealField(document.activeElement), delay))
+      timers = [60, 320, 620, 1000].map((delay) => window.setTimeout(() => revealField(document.activeElement), delay))
     }
     const update = () => {
       cancelAnimationFrame(frame)
@@ -46,6 +49,8 @@ function useKeyboardInset() {
         const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
         document.documentElement.style.setProperty('--keyboard', `${Math.round(inset)}px`)
         document.documentElement.style.setProperty('--viewport-h', `${Math.round(viewport.height)}px`)
+        // With the keyboard up, sheets grow some room at the end so their last field can still reach the top.
+        document.documentElement.classList.toggle('keyboard-up', inset > 120)
         reveal()
       })
     }

@@ -43,3 +43,7 @@ export function planeHtml(riders: string[], facing: 'left' | 'right' = 'right'):
 export function Car({ riders, facing = 'right' }: { riders: string[]; facing?: 'left' | 'right' }) {
   return <span className="car-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: carHtml(riders, facing) }} />
 }
+
+export function Plane({ riders }: { riders: string[] }) {
+  return <span className="plane-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: planeHtml(riders, 'right') }} />
+}
